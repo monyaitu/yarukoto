@@ -34,16 +34,26 @@ export default function TaskList({ tasks, placements, today, editingId, onEdit, 
                 <div className="task-name">{t.name}</div>
                 <div className="task-meta">
                   <span className={`badge prio-${t.priority}`}>優先度 {PRIORITY_LABEL[t.priority]}</span>
-                  <span className="badge">{formatHours(t.hours)}時間</span>
+                  {t.mode === 'daily' ? (
+                    <span className="badge badge-mode">毎日 {formatHours(t.dailyHours ?? 0)}時間</span>
+                  ) : (
+                    <>
+                      <span className="badge">合計 {formatHours(t.hours)}時間</span>
+                      {t.dailyHours !== null && <span className="badge">1日 {formatHours(t.dailyHours)}時間まで</span>}
+                    </>
+                  )}
                   {t.deadline && (
                     <span className={`badge${overdue ? ' badge-danger' : ''}`}>〆 {formatMDW(t.deadline)}</span>
                   )}
                   {t.timePref !== 'any' && <span className="badge">{TIME_PREF_LABEL[t.timePref]}希望</span>}
-                  {!t.done && (
-                    <span className={`badge${placed + 1e-6 < t.hours ? ' badge-warn' : ' badge-ok'}`}>
-                      配置 {formatHours(placed)}/{formatHours(t.hours)}h
-                    </span>
-                  )}
+                  {!t.done &&
+                    (t.mode === 'daily' ? (
+                      <span className="badge">配置 {formatHours(placed)}h</span>
+                    ) : (
+                      <span className={`badge${placed + 1e-6 < t.hours ? ' badge-warn' : ' badge-ok'}`}>
+                        配置 {formatHours(placed)}/{formatHours(t.hours)}h
+                      </span>
+                    ))}
                 </div>
                 {t.memo && <div className="task-memo">{t.memo}</div>}
               </div>

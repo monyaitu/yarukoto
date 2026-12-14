@@ -7,7 +7,9 @@ const sample: BackupData = {
     {
       id: 't1',
       name: 'レポート',
+      mode: 'total',
       hours: 4,
+      dailyHours: 2,
       deadline: '2026-12-20',
       priority: 'high',
       timePref: 'morning',
@@ -81,7 +83,9 @@ describe('バックアップ', () => {
     expect(r.data.tasks[0]).toEqual({
       id: 'x',
       name: '古いタスク',
+      mode: 'total',
       hours: 2,
+      dailyHours: null,
       deadline: null,
       priority: 'medium',
       timePref: 'any',

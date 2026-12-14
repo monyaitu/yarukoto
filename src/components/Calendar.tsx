@@ -49,6 +49,7 @@ export default function Calendar({ days, slots, tasks, placements, ctx, onToggle
 
   return (
     <section className="card calendar-card">
+      <p className="swipe-hint">← 横にスワイプすると2週間分を見られます →</p>
       <div className="calendar-scroll">
         <table className="calendar">
           <thead>

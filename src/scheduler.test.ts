@@ -18,7 +18,9 @@ function task(partial: Partial<Task> & { name: string }): Task {
   seq += 1;
   return {
     id: `t${seq}`,
+    mode: 'total',
     hours: 3,
+    dailyHours: null,
     deadline: null,
     priority: 'medium',
     timePref: 'any',
@@ -276,6 +278,101 @@ describe('自動スケジュールのルール', () => {
   it('完了したタスクは配置しない', () => {
     const r = buildSchedule([task({ name: '済', done: true })], [], ctx());
     expect(r.placements).toEqual([]);
+  });
+});
+
+describe('締め切りまで散らす', () => {
+  const datesOf = (ps: Placement[], id: string) =>
+    ps
+      .filter((p) => p.taskId === id)
+      .map((p) => p.date)
+      .sort();
+
+  it('締め切りのないタスクは2週間全体に散らす（今日から詰めない）', () => {
+    const t = task({ name: '6時間', hours: 6 });
+    const r = buildSchedule([t], [], ctx());
+    expect(datesOf(r.placements, t.id)).toEqual([TODAY, addDays(TODAY, 7)]);
+  });
+
+  it('合計時間＋1日あたりの時間：締め切りまでの間に等間隔で置く', () => {
+    const deadline = addDays(TODAY, 9); // 今日を含めて10日
+    const t = task({ name: 'レポート', hours: 6, dailyHours: 2, deadline });
+    const r = buildSchedule([t], [], ctx());
+    const own = r.placements.filter((p) => p.taskId === t.id);
+
+    expect(own.map((p) => p.hours)).toEqual([2, 2, 2]);
+    expect(datesOf(r.placements, t.id)).toEqual([TODAY, addDays(TODAY, 3), addDays(TODAY, 6)]);
+    expect(own.every((p) => p.date <= deadline)).toBe(true);
+  });
+
+  it('タスクが少なくても3日目までに固まらない', () => {
+    const tasks = [
+      task({ name: 'A', hours: 6, deadline: addDays(TODAY, 13) }),
+      task({ name: 'B', hours: 6, deadline: addDays(TODAY, 13) }),
+      task({ name: 'C', hours: 6, deadline: addDays(TODAY, 13) }),
+    ];
+    const r = buildSchedule(tasks, [], ctx());
+    const dates = new Set(r.placements.map((p) => p.date));
+    expect([...dates].some((d) => d > addDays(TODAY, 2))).toBe(true);
+    expect(dates.size).toBeGreaterThanOrEqual(5);
+  });
+
+  it('1日あたりの時間を超えて同じ日に入れない（入りきらなければ警告）', () => {
+    const t = task({ name: '上限', hours: 12, dailyHours: 3, deadline: addDays(TODAY, 1) });
+    const r = buildSchedule([t], [], ctx());
+    for (const d of [TODAY, addDays(TODAY, 1)]) {
+      expect(totalHours(r.placements.filter((p) => p.date === d), t.id)).toBeLessThanOrEqual(3);
+    }
+    expect(r.unscheduled).toEqual([expect.objectContaining({ taskId: t.id, reason: 'deadline', missingHours: 6 })]);
+  });
+});
+
+describe('毎日のタスク', () => {
+  it('締め切り日まで毎日、指定した時間ずつ入れる', () => {
+    const deadline = addDays(TODAY, 4);
+    const t = task({ name: '試験勉強', mode: 'daily', dailyHours: 2, deadline });
+    const r = buildSchedule([t], [], ctx());
+    const own = r.placements.filter((p) => p.taskId === t.id);
+
+    expect(own.map((p) => p.date).sort()).toEqual(dateRange(TODAY, 5));
+    expect(own.every((p) => p.hours === 2)).toBe(true);
+    expect(r.unscheduled).toEqual([]);
+  });
+
+  it('締め切りがなければ2週間ずっと入れる', () => {
+    const t = task({ name: '筋トレ', mode: 'daily', dailyHours: 1 });
+    const r = buildSchedule([t], [], ctx());
+    expect(r.placements.map((p) => p.date).sort()).toEqual(dateRange(TODAY, 14));
+  });
+
+  it('1日に3時間を超えるときは、同じ日の2つの枠に分ける', () => {
+    const t = task({ name: '4時間', mode: 'daily', dailyHours: 4, deadline: addDays(TODAY, 2) });
+    const r = buildSchedule([t], [], ctx());
+    for (const d of dateRange(TODAY, 3)) {
+      const day = r.placements.filter((p) => p.date === d);
+      expect(day).toHaveLength(2);
+      expect(totalHours(day, t.id)).toBe(4);
+    }
+  });
+
+  it('バイトの日でも 17:00 以降の枠には入れない', () => {
+    const days = dateRange(TODAY, 14);
+    const overrides = Object.fromEntries(days.map((d) => [d, true]));
+    const t = task({ name: '夕方に毎日', mode: 'daily', dailyHours: 3, timePref: 'evening' });
+    const r = buildSchedule([t], [], ctx({ overrides }));
+    expect(r.placements.length).toBeGreaterThan(0);
+    expect(r.placements.every((p) => p.slotStart !== 16)).toBe(true);
+  });
+
+  it('後からバイトの日にすると、同じ日の別の枠へ移す', () => {
+    const t = task({ name: '毎日', mode: 'daily', dailyHours: 3, timePref: 'evening', deadline: addDays(TODAY, 2) });
+    const first = buildSchedule([t], [], ctx());
+    expect(first.placements.find((p) => p.date === TODAY)?.slotStart).toBe(16);
+
+    const r = relocateInvalid([t], first.placements, ctx({ overrides: { [TODAY]: true } }));
+    expect(r.moved).toHaveLength(1);
+    expect(r.moved[0].to.every((x) => x.date === TODAY && x.slotStart !== 16)).toBe(true);
+    expect(r.failed).toEqual([]);
   });
 });
 

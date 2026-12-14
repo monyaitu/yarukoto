@@ -41,10 +41,15 @@ export function normalizeTask(v: unknown): Task | null {
   if (typeof v.id !== 'string' || !v.id) return null;
   if (typeof v.name !== 'string' || !v.name.trim()) return null;
   if (!isPositive(v.hours)) return null;
+  const dailyHours = isPositive(v.dailyHours) ? v.dailyHours : null;
+  // 「毎日」なのに1日の時間がなければ、合計時間のタスクとして扱う
+  const mode = v.mode === 'daily' && dailyHours !== null ? 'daily' : 'total';
   return {
     id: v.id,
     name: v.name,
+    mode,
     hours: v.hours,
+    dailyHours,
     deadline: typeof v.deadline === 'string' && DATE_RE.test(v.deadline) ? v.deadline : null,
     priority: PRIORITIES.includes(v.priority as Priority) ? (v.priority as Priority) : 'medium',
     timePref: TIME_PREFS.includes(v.timePref as TimePref) ? (v.timePref as TimePref) : 'any',

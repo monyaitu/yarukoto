@@ -41,6 +41,10 @@ export function UnscheduledWarning({ items, tasks }: { items: Unscheduled[]; tas
           else if (u.reason === 'deadline')
             text = `締め切り（${dl}）までに ${formatHours(u.missingHours)} 時間分が入りません`;
           else text = `2週間の中に ${formatHours(u.missingHours)} 時間分が入りません`;
+          if (u.reason !== 'overdue') {
+            if (t.mode === 'daily') text += '（空き枠が足りない日があります）';
+            else if (t.dailyHours !== null) text += '（1日あたりの時間を増やすと入るかもしれません）';
+          }
           return (
             <li key={u.taskId}>
               <strong>{t.name}</strong>：{text}
