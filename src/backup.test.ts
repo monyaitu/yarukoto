@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { BACKUP_VERSION, backupFileName, createBackup, parseBackup, type BackupData } from './backup';
+import { DEFAULT_SETTINGS } from './types';
+
+const sample: BackupData = {
+  tasks: [
+    {
+      id: 't1',
+      name: 'レポート',
+      hours: 4,
+      deadline: '2026-12-20',
+      priority: 'high',
+      timePref: 'morning',
+      memo: 'メモ',
+      done: false,
+      createdAt: 1,
+    },
+  ],
+  placements: [{ id: 'p1', taskId: 't1', date: '2026-12-15', slotStart: 10, hours: 3, pinned: true }],
+  settings: { ...DEFAULT_SETTINGS, workWeekdays: [2, 5], blockedSlots: { '1': [10] } },
+  workOverrides: { '2026-12-16': true },
+};
+
+describe('バックアップ', () => {
+  it('書き出したファイルを読み込むと、同じデータに戻る', () => {
+    const text = JSON.stringify(createBackup(sample));
+    const r = parseBackup(text);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data).toEqual(sample);
+    expect(r.exportedAt).not.toBeNull();
+  });
+
+  it('ファイル名に日付が入る', () => {
+    expect(backupFileName(new Date(2026, 11, 14, 9, 5))).toBe('yarukoto-backup_2026-12-14_0905.json');
+  });
+
+  it('JSON でないファイルは読み込まない', () => {
+    const r = parseBackup('これはテキストです');
+    expect(r.ok).toBe(false);
+  });
+
+  it('ほかのアプリのファイルは読み込まない', () => {
+    const r = parseBackup(JSON.stringify({ app: 'other', version: 1, data: { tasks: [] } }));
+    expect(r).toEqual({ ok: false, error: expect.stringContaining('このアプリのバックアップファイルではありません') });
+  });
+
+  it('新しいバージョンで作られたファイルは読み込まない', () => {
+    const file = { ...createBackup(sample), version: BACKUP_VERSION + 1 };
+    const r = parseBackup(JSON.stringify(file));
+    expect(r.ok).toBe(false);
+  });
+
+  it('形がおかしいタスクや、タスクのない配置は取り除く', () => {
+    const file = createBackup({
+      ...sample,
+      tasks: [...sample.tasks, { id: 'bad', name: '', hours: 3 } as never, { name: 'idなし', hours: 2 } as never],
+      placements: [
+        ...sample.placements,
+        { id: 'p2', taskId: 'ghost', date: '2026-12-15', slotStart: 13, hours: 3, pinned: false },
+        { id: 'p3', taskId: 't1', date: '2026-12-15', slotStart: 10, hours: 3, pinned: false }, // 同じ枠に重複
+      ],
+    });
+    const r = parseBackup(JSON.stringify(file));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.tasks.map((t) => t.id)).toEqual(['t1']);
+    expect(r.data.placements.map((p) => p.id)).toEqual(['p1']);
+  });
+
+  it('足りない項目は初期値で補う（古い形のデータの引き継ぎ）', () => {
+    const r = parseBackup(
+      JSON.stringify({
+        app: 'task-auto-scheduler',
+        version: 1,
+        data: { tasks: [{ id: 'x', name: '古いタスク', hours: 2 }] },
+      }),
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.tasks[0]).toEqual({
+      id: 'x',
+      name: '古いタスク',
+      hours: 2,
+      deadline: null,
+      priority: 'medium',
+      timePref: 'any',
+      memo: '',
+      done: false,
+      createdAt: 0,
+    });
+    expect(r.data.settings).toEqual(DEFAULT_SETTINGS);
+    expect(r.data.placements).toEqual([]);
+    expect(r.data.workOverrides).toEqual({});
+  });
+});
