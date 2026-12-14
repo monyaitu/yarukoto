@@ -50,15 +50,14 @@ export function normalizeTask(v: unknown): Task | null {
   if (!isObject(v)) return null;
   if (typeof v.id !== 'string' || !v.id) return null;
   if (typeof v.name !== 'string' || !v.name.trim()) return null;
-  if (!isPositive(v.hours)) return null;
-  const dailyHours = isPositive(v.dailyHours) ? v.dailyHours : null;
-  // 「毎日」なのに1日の時間がなければ、合計時間のタスクとして扱う
-  const mode = v.mode === 'daily' && dailyHours !== null ? 'daily' : 'total';
+  // 1日あたりの時間。「合計時間」で登録していた古いタスクは、合計（最大3時間）を1日あたりの時間にする
+  let dailyHours: number;
+  if (isPositive(v.dailyHours)) dailyHours = v.dailyHours;
+  else if (isPositive(v.hours)) dailyHours = Math.min(v.hours, 3);
+  else return null;
   return {
     id: v.id,
     name: v.name,
-    mode,
-    hours: v.hours,
     dailyHours,
     deadline: typeof v.deadline === 'string' && DATE_RE.test(v.deadline) ? v.deadline : null,
     priority: PRIORITIES.includes(v.priority as Priority) ? (v.priority as Priority) : 'medium',

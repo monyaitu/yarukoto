@@ -240,51 +240,6 @@ input[type='checkbox'] {
   margin-top: 8px;
 }
 
-.mode-select {
-  border: none;
-  margin: 0 0 10px;
-  padding: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.mode-select legend {
-  font-size: 0.9rem;
-  margin-bottom: 4px;
-  padding: 0;
-}
-
-.mode-option {
-  display: flex;
-  gap: 6px;
-  align-items: flex-start;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px;
-  cursor: pointer;
-  font-size: 0.88rem;
-}
-
-.mode-option.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.mode-option input {
-  margin-top: 3px;
-}
-
-.mode-option span {
-  display: flex;
-  flex-direction: column;
-}
-
-.mode-option small {
-  color: var(--muted);
-  font-size: 0.78rem;
-}
-
 .badge-mode {
   background: var(--accent-soft);
   color: #1b4fa8;

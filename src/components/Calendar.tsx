@@ -205,9 +205,7 @@ function Block({
   const title = [
     task.name,
     `優先度: ${PRIORITY_LABEL[task.priority]}`,
-    task.mode === 'daily'
-      ? `毎日 ${formatHours(task.dailyHours ?? 0)}時間`
-      : `合計 ${formatHours(task.hours)}時間`,
+    `毎日 ${formatHours(task.dailyHours)}時間`,
     task.deadline ? `締め切り: ${task.deadline}` : '',
     task.memo ? `メモ: ${task.memo}` : '',
     placement.pinned ? '固定中' : '',

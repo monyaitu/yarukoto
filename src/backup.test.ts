@@ -7,8 +7,6 @@ const sample: BackupData = {
     {
       id: 't1',
       name: 'レポート',
-      mode: 'total',
-      hours: 4,
       dailyHours: 2,
       deadline: '2026-12-20',
       priority: 'high',
@@ -83,9 +81,7 @@ describe('バックアップ', () => {
     expect(r.data.tasks[0]).toEqual({
       id: 'x',
       name: '古いタスク',
-      mode: 'total',
-      hours: 2,
-      dailyHours: null,
+      dailyHours: 2,
       deadline: null,
       priority: 'medium',
       timePref: 'any',
@@ -96,6 +92,27 @@ describe('バックアップ', () => {
     expect(r.data.settings).toEqual(DEFAULT_SETTINGS);
     expect(r.data.placements).toEqual([]);
     expect(r.data.workOverrides).toEqual({});
+  });
+
+  it('「合計時間」で登録していた古いタスクは、1日あたりの時間に読み替える', () => {
+    const r = parseBackup(
+      JSON.stringify({
+        app: 'task-auto-scheduler',
+        version: 1,
+        data: {
+          tasks: [
+            { id: 'a', name: '合計6時間', mode: 'total', hours: 6, dailyHours: null },
+            { id: 'b', name: '合計6時間・1日2時間', mode: 'total', hours: 6, dailyHours: 2 },
+            { id: 'c', name: '毎日1時間', mode: 'daily', hours: 1, dailyHours: 1 },
+          ],
+        },
+      }),
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.tasks.map((t) => t.dailyHours)).toEqual([3, 2, 1]);
+    expect(r.data.tasks[0]).not.toHaveProperty('hours');
+    expect(r.data.tasks[0]).not.toHaveProperty('mode');
   });
 
   it('3時間枠だったころのバックアップは、1時間枠に引き継ぐ', () => {

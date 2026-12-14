@@ -37,14 +37,9 @@ export function UnscheduledWarning({ items, tasks }: { items: Unscheduled[]; tas
           const t = taskMap.get(u.taskId)!;
           const dl = t.deadline ? formatMDW(t.deadline) : '';
           let text: string;
-          if (u.reason === 'overdue') text = `締め切り（${dl}）を過ぎています`;
-          else if (u.reason === 'deadline')
-            text = `締め切り（${dl}）までに ${formatHours(u.missingHours)} 時間分が入りません`;
-          else text = `2週間の中に ${formatHours(u.missingHours)} 時間分が入りません`;
-          if (u.reason !== 'overdue') {
-            if (t.mode === 'daily') text += '（空き枠が足りない日があります）';
-            else if (t.dailyHours !== null) text += '（1日あたりの時間を増やすと入るかもしれません）';
-          }
+          if (u.reason === 'overdue') text = `締め切り（${dl}）を過ぎています。完了にするか、締め切りを変えてください`;
+          else
+            text = `空き枠が足りず、${u.missingDays}日分（合計 ${formatHours(u.missingHours)} 時間）が入りません`;
           return (
             <li key={u.taskId}>
               <strong>{t.name}</strong>：{text}
@@ -52,7 +47,7 @@ export function UnscheduledWarning({ items, tasks }: { items: Unscheduled[]; tas
           );
         })}
       </ul>
-      <p className="hint">締め切りや必要な時間を見直すか、使わない枠・バイトの日の設定を調整してください。</p>
+      <p className="hint">1日あたりの時間や優先度を見直すか、使わない枠・バイトの日の設定を調整してください。</p>
     </div>
   );
 }

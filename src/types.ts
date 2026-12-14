@@ -2,21 +2,16 @@
 
 export type Priority = 'high' | 'medium' | 'low';
 export type TimePref = 'any' | 'morning' | 'afternoon' | 'evening';
-/**
- * 時間の決め方
- * - total: 合計時間を、締め切り（なければ2週間）までに散らして入れる
- * - daily: 締め切り日（なければ2週間）まで、毎日 dailyHours ずつ入れる
- */
-export type HoursMode = 'total' | 'daily';
 
+/**
+ * タスク：今日から締め切り日まで、毎日 dailyHours 時間ずつ入れる。
+ * 締め切りがなければ、ずっと毎日入れる。
+ */
 export interface Task {
   id: string;
   name: string;
-  mode: HoursMode;
-  /** 必要な時間の合計（時間単位。0.5 刻みも可）。daily のときは使わない */
-  hours: number;
-  /** 1日あたりの時間。total では「1日の上限」（任意）、daily では「毎日入れる時間」（必須） */
-  dailyHours: number | null;
+  /** 1日あたりの時間（0.5 刻みも可） */
+  dailyHours: number;
   /** 締め切り日 YYYY-MM-DD（なければ null） */
   deadline: string | null;
   priority: Priority;

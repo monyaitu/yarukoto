@@ -38,7 +38,7 @@ export default function App() {
   const [settings, setSettings] = useStoredState<Settings>('settings', DEFAULT_SETTINGS, normalizeSettings);
   const [overrides, setOverrides] = useStoredState<WorkOverrides>('workOverrides', {}, normalizeOverrides);
   const [unscheduled, setUnscheduled] = useStoredState<Unscheduled[]>('unscheduled', [], (v) =>
-    Array.isArray(v) ? (v as Unscheduled[]) : [],
+    Array.isArray(v) ? (v as Unscheduled[]).filter((u) => typeof u?.missingDays === 'number') : [],
   );
   const [dirty, setDirty] = useStoredState<boolean>('dirty', false, (v) => v === true);
   const [lastBackupAt, setLastBackupAt] = useStoredState<string | null>('lastBackupAt', null, (v) =>
@@ -77,7 +77,7 @@ export default function App() {
       );
     }
     for (const f of r.failed) {
-      pushNotice('warn', `「${f.taskName}」の ${f.missingHours} 時間分を移せる空き枠がありませんでした。`);
+      pushNotice('warn', `「${f.taskName}」の ${f.missingHours} 時間分を、同じ日に移せる空き枠がありませんでした。`);
     }
     if (r.failed.length > 0) {
       setUnscheduled((u) => [...u.filter((x) => !r.failed.some((f) => f.taskId === x.taskId)), ...r.failed]);
@@ -229,7 +229,6 @@ export default function App() {
         <TaskForm editing={editing} onSubmit={submitTask} onCancel={() => setEditingId(null)} />
         <TaskList
           tasks={tasks}
-          placements={placements}
           today={clock.today}
           editingId={editingId}
           onEdit={(id) => {

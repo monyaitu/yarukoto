@@ -1,10 +1,9 @@
 import { compareTasks } from '../scheduler';
 import { formatHours, formatMDW } from '../dateUtils';
-import { PRIORITY_LABEL, TIME_PREF_LABEL, type Placement, type Task } from '../types';
+import { PRIORITY_LABEL, TIME_PREF_LABEL, type Task } from '../types';
 
 interface Props {
   tasks: Task[];
-  placements: Placement[];
   today: string;
   editingId: string | null;
   onEdit: (id: string) => void;
@@ -12,7 +11,7 @@ interface Props {
   onToggleDone: (id: string) => void;
 }
 
-export default function TaskList({ tasks, placements, today, editingId, onEdit, onDelete, onToggleDone }: Props) {
+export default function TaskList({ tasks, today, editingId, onEdit, onDelete, onToggleDone }: Props) {
   const sorted = [...tasks].sort((a, b) => Number(a.done) - Number(b.done) || compareTasks(a, b));
 
   return (
@@ -23,7 +22,6 @@ export default function TaskList({ tasks, placements, today, editingId, onEdit, 
       {sorted.length === 0 && <p className="empty">まだタスクがありません。左のフォームから追加してください。</p>}
       <ul>
         {sorted.map((t) => {
-          const placed = placements.filter((p) => p.taskId === t.id).reduce((s, p) => s + p.hours, 0);
           const overdue = !t.done && t.deadline !== null && t.deadline < today;
           return (
             <li key={t.id} className={`task-item prio-${t.priority}${t.done ? ' done' : ''}${editingId === t.id ? ' editing' : ''}`}>
@@ -34,26 +32,13 @@ export default function TaskList({ tasks, placements, today, editingId, onEdit, 
                 <div className="task-name">{t.name}</div>
                 <div className="task-meta">
                   <span className={`badge prio-${t.priority}`}>優先度 {PRIORITY_LABEL[t.priority]}</span>
-                  {t.mode === 'daily' ? (
-                    <span className="badge badge-mode">毎日 {formatHours(t.dailyHours ?? 0)}時間</span>
+                  <span className="badge badge-mode">毎日 {formatHours(t.dailyHours)}時間</span>
+                  {t.deadline ? (
+                    <span className={`badge${overdue ? ' badge-danger' : ''}`}>〆 {formatMDW(t.deadline)}まで</span>
                   ) : (
-                    <>
-                      <span className="badge">合計 {formatHours(t.hours)}時間</span>
-                      {t.dailyHours !== null && <span className="badge">1日 {formatHours(t.dailyHours)}時間まで</span>}
-                    </>
-                  )}
-                  {t.deadline && (
-                    <span className={`badge${overdue ? ' badge-danger' : ''}`}>〆 {formatMDW(t.deadline)}</span>
+                    <span className="badge">締め切りなし</span>
                   )}
                   {t.timePref !== 'any' && <span className="badge">{TIME_PREF_LABEL[t.timePref]}希望</span>}
-                  {!t.done &&
-                    (t.mode === 'daily' ? (
-                      <span className="badge">配置 {formatHours(placed)}h</span>
-                    ) : (
-                      <span className={`badge${placed + 1e-6 < t.hours ? ' badge-warn' : ' badge-ok'}`}>
-                        配置 {formatHours(placed)}/{formatHours(t.hours)}h
-                      </span>
-                    ))}
                 </div>
                 {t.memo && <div className="task-memo">{t.memo}</div>}
               </div>
