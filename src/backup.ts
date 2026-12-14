@@ -1,6 +1,12 @@
 // バックアップファイルの作成と読み込み（画面とは独立。src/backup.test.ts でテスト）
 
-import { normalizeOverrides, normalizePlacements, normalizeSettings, normalizeTasks } from './normalize';
+import {
+  normalizeOverrides,
+  normalizePlacements,
+  normalizeSettings,
+  normalizeTasks,
+  splitLongPlacements,
+} from './normalize';
 import type { Placement, Settings, Task, WorkOverrides } from './types';
 
 export const BACKUP_APP = 'task-auto-scheduler';
@@ -59,10 +65,14 @@ export function parseBackup(text: string): ParseResult {
   const data = d as Record<string, unknown>;
 
   const tasks = normalizeTasks(data.tasks);
+  const settings = normalizeSettings(data.settings);
   const taskIds = new Set(tasks.map((t) => t.id));
+  // 1時間枠なら、3時間枠だったころのブロックを1時間ずつに分ける
+  const rawPlacements = normalizePlacements(data.placements);
+  const sized = settings.slotLength === 1 ? splitLongPlacements(rawPlacements) : rawPlacements;
   // 同じ枠に2つ入っていたら最初の1つだけ残す
   const seen = new Set<string>();
-  const placements = normalizePlacements(data.placements).filter((p) => {
+  const placements = sized.filter((p) => {
     const key = `${p.date}@${p.slotStart}`;
     if (!taskIds.has(p.taskId) || seen.has(key)) return false;
     seen.add(key);
@@ -75,7 +85,7 @@ export function parseBackup(text: string): ParseResult {
     data: {
       tasks,
       placements,
-      settings: normalizeSettings(data.settings),
+      settings,
       workOverrides: normalizeOverrides(data.workOverrides),
     },
   };

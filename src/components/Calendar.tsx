@@ -82,11 +82,15 @@ export default function Calendar({ days, slots, tasks, placements, ctx, onToggle
               <tr key={slot.start}>
                 <th className="slot-head">
                   {formatHour(slot.start)}
-                  <br />〜{formatHour(slot.end)}
                 </th>
                 {days.map((d) => {
                   const key = slotKey(d, slot.start);
                   const p = byKey.get(key);
+                  // 上下の枠が同じタスクなら、つながった1本の帯に見せる
+                  const prev = byKey.get(slotKey(d, slot.start - (slot.end - slot.start)));
+                  const next = byKey.get(slotKey(d, slot.end));
+                  const joinTop = !!p && prev?.taskId === p.taskId;
+                  const joinBottom = !!p && next?.taskId === p.taskId;
                   const reason = slotBlockReason(d, slot, ctx.settings, ctx.overrides);
                   const past = isPast(d, slot, ctx.clock);
                   const droppable = !p && canDropHere(d, slot);
@@ -97,6 +101,8 @@ export default function Calendar({ days, slots, tasks, placements, ctx, onToggle
                     past ? 'past' : '',
                     droppable ? 'droppable' : '',
                     droppable && hoverKey === key ? 'hover' : '',
+                    joinTop ? 'join-top' : '',
+                    joinBottom ? 'join-bottom' : '',
                   ].join(' ');
                   return (
                     <td
@@ -117,6 +123,7 @@ export default function Calendar({ days, slots, tasks, placements, ctx, onToggle
                           placement={p}
                           task={taskMap.get(p.taskId)}
                           slot={slot}
+                          continued={joinTop}
                           frozen={isFrozen(p, ctx)}
                           selected={selectedId === p.id}
                           onDragStart={(e) => {
@@ -171,6 +178,8 @@ interface BlockProps {
   placement: Placement;
   task: Task | undefined;
   slot: Slot;
+  /** すぐ上の枠も同じタスク（名前は上の枠にだけ出す） */
+  continued: boolean;
   frozen: boolean;
   selected: boolean;
   onDragStart: (e: DragEvent) => void;
@@ -179,13 +188,26 @@ interface BlockProps {
   onTogglePin: () => void;
 }
 
-function Block({ placement, task, slot, frozen, selected, onDragStart, onDragEnd, onSelect, onTogglePin }: BlockProps) {
+function Block({
+  placement,
+  task,
+  slot,
+  continued,
+  frozen,
+  selected,
+  onDragStart,
+  onDragEnd,
+  onSelect,
+  onTogglePin,
+}: BlockProps) {
   if (!task) return null;
   const partial = placement.hours < slotLength(slot);
   const title = [
     task.name,
     `優先度: ${PRIORITY_LABEL[task.priority]}`,
-    `このブロック: ${formatHours(placement.hours)}時間（全体 ${formatHours(task.hours)}時間）`,
+    task.mode === 'daily'
+      ? `毎日 ${formatHours(task.dailyHours ?? 0)}時間`
+      : `合計 ${formatHours(task.hours)}時間`,
     task.deadline ? `締め切り: ${task.deadline}` : '',
     task.memo ? `メモ: ${task.memo}` : '',
     placement.pinned ? '固定中' : '',
@@ -195,7 +217,7 @@ function Block({ placement, task, slot, frozen, selected, onDragStart, onDragEnd
 
   return (
     <div
-      className={`block prio-${task.priority}${task.done ? ' done' : ''}${selected ? ' selected' : ''}${frozen ? ' frozen' : ''}`}
+      className={`block prio-${task.priority}${task.done ? ' done' : ''}${selected ? ' selected' : ''}${frozen ? ' frozen' : ''}${continued ? ' continued' : ''}`}
       draggable={!frozen}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
@@ -205,7 +227,7 @@ function Block({ placement, task, slot, frozen, selected, onDragStart, onDragEnd
       }}
       title={title}
     >
-      <span className="block-name">{task.name}</span>
+      <span className="block-name">{continued ? '' : task.name}</span>
       {partial && <span className="block-hours">{formatHours(placement.hours)}h</span>}
       {!frozen && (
         <button

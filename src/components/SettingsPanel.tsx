@@ -71,8 +71,7 @@ export default function SettingsPanel({ settings, overrideCount, onSave, onClear
           </label>
         </div>
         <p className="hint">
-          枠: {slots.map((s) => `${formatHour(s.start)}-${formatHour(s.end)}`).join(' / ')}
-          （3時間で割り切れないときは最後の枠が短くなります）
+          {formatHour(draft.dayStart)}〜{formatHour(draft.dayEnd)} を1時間ごとに区切った {slots.length} 枠になります。
         </p>
       </fieldset>
 
@@ -100,9 +99,11 @@ export default function SettingsPanel({ settings, overrideCount, onSave, onClear
           <span>以降にかかる枠を使わない</span>
         </label>
         <p className="hint">
-          この設定では、バイトの日に使えない枠：
-          {slots.filter((s) => s.end > draft.workCutoff).map((s) => `${formatHour(s.start)}-${formatHour(s.end)}`).join(' / ') ||
-            'なし'}
+          この設定では、バイトの日に使えない時間：
+          {(() => {
+            const blocked = slots.filter((s) => s.end > draft.workCutoff);
+            return blocked.length > 0 ? `${formatHour(blocked[0].start)}〜${formatHour(draft.dayEnd)}` : 'なし';
+          })()}
         </p>
         {overrideCount > 0 && (
           <p className="hint">
@@ -116,16 +117,14 @@ export default function SettingsPanel({ settings, overrideCount, onSave, onClear
 
       <fieldset>
         <legend>使わない枠（授業など）</legend>
-        <p className="hint">チェックした枠には、毎週タスクを入れません。</p>
+        <p className="hint">チェックした時間には、毎週タスクを入れません（「10時」は 10:00〜11:00 の枠）。</p>
         <div className="blocked-scroll">
           <table className="blocked-table">
             <thead>
               <tr>
                 <th />
                 {slots.map((s) => (
-                  <th key={s.start}>
-                    {formatHour(s.start)}-{formatHour(s.end)}
-                  </th>
+                  <th key={s.start}>{s.start}時</th>
                 ))}
               </tr>
             </thead>

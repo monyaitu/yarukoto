@@ -17,14 +17,24 @@ export function normalizeSettings(v: unknown): Settings {
   let dayEnd = isHour(v.dayEnd) ? v.dayEnd : DEFAULT_SETTINGS.dayEnd;
   if (dayEnd <= dayStart) dayEnd = Math.min(24, dayStart + 3);
 
+  // slotLength がない ＝ 3時間枠だったころのデータ → 1時間枠に引き継ぐ
+  const isOld = v.slotLength === undefined;
+  const slotLength = v.slotLength === 3 ? 3 : 1;
+
   const blockedSlots: Record<string, number[]> = {};
   if (isObject(v.blockedSlots)) {
     for (const [k, list] of Object.entries(v.blockedSlots)) {
-      if (/^[0-6]$/.test(k) && Array.isArray(list)) blockedSlots[k] = list.filter(isHour);
+      if (!/^[0-6]$/.test(k) || !Array.isArray(list)) continue;
+      const starts = list.filter(isHour);
+      // 例: 3時間枠の「13時の枠を使わない」→ 1時間枠の 13・14・15 時を使わない
+      blockedSlots[k] = isOld
+        ? [...new Set(starts.flatMap((s) => [s, s + 1, s + 2].filter((h) => h < dayEnd)))].sort((a, b) => a - b)
+        : starts;
     }
   }
 
   return {
+    slotLength,
     dayStart,
     dayEnd,
     workCutoff: isHour(v.workCutoff) ? v.workCutoff : DEFAULT_SETTINGS.workCutoff,
@@ -73,6 +83,27 @@ export function normalizeTasks(v: unknown): Task[] {
 
 export function normalizePlacements(v: unknown): Placement[] {
   return Array.isArray(v) ? v.map(normalizePlacement).filter((p): p is Placement => p !== null) : [];
+}
+
+/**
+ * 1時間を超えるブロック（3時間枠だったころのデータ）を、1時間ずつの続いたブロックに分ける。
+ * 例: 13時から3時間 → 13時・14時・15時 の1時間ずつ（固定も引き継ぐ）
+ */
+export function splitLongPlacements(placements: Placement[]): Placement[] {
+  const out: Placement[] = [];
+  for (const p of placements) {
+    if (p.hours <= 1 + 1e-6) {
+      out.push(p);
+      continue;
+    }
+    let left = p.hours;
+    for (let i = 0; left > 1e-6; i++) {
+      const h = Math.min(1, left);
+      out.push({ ...p, id: `${p.id}-${i}`, slotStart: p.slotStart + i, hours: Math.round(h * 100) / 100 });
+      left -= h;
+    }
+  }
+  return out;
 }
 
 export function normalizeOverrides(v: unknown): WorkOverrides {

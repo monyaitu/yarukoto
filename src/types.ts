@@ -41,6 +41,8 @@ export interface Placement {
 }
 
 export interface Settings {
+  /** 1つの枠の長さ（時間）。画面では 1 固定。古いデータ（3時間枠）の引き継ぎとテストのために持っている */
+  slotLength: number;
   /** 活動開始時刻（時） */
   dayStart: number;
   /** 活動終了時刻（時） */
@@ -62,6 +64,7 @@ export interface Slot {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  slotLength: 1,
   dayStart: 10,
   dayEnd: 19,
   workCutoff: 17,

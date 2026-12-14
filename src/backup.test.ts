@@ -18,7 +18,7 @@ const sample: BackupData = {
       createdAt: 1,
     },
   ],
-  placements: [{ id: 'p1', taskId: 't1', date: '2026-12-15', slotStart: 10, hours: 3, pinned: true }],
+  placements: [{ id: 'p1', taskId: 't1', date: '2026-12-15', slotStart: 10, hours: 1, pinned: true }],
   settings: { ...DEFAULT_SETTINGS, workWeekdays: [2, 5], blockedSlots: { '1': [10] } },
   workOverrides: { '2026-12-16': true },
 };
@@ -60,7 +60,7 @@ describe('バックアップ', () => {
       placements: [
         ...sample.placements,
         { id: 'p2', taskId: 'ghost', date: '2026-12-15', slotStart: 13, hours: 3, pinned: false },
-        { id: 'p3', taskId: 't1', date: '2026-12-15', slotStart: 10, hours: 3, pinned: false }, // 同じ枠に重複
+        { id: 'p3', taskId: 't1', date: '2026-12-15', slotStart: 10, hours: 1, pinned: false }, // 同じ枠に重複
       ],
     });
     const r = parseBackup(JSON.stringify(file));
@@ -96,5 +96,28 @@ describe('バックアップ', () => {
     expect(r.data.settings).toEqual(DEFAULT_SETTINGS);
     expect(r.data.placements).toEqual([]);
     expect(r.data.workOverrides).toEqual({});
+  });
+
+  it('3時間枠だったころのバックアップは、1時間枠に引き継ぐ', () => {
+    const r = parseBackup(
+      JSON.stringify({
+        app: 'task-auto-scheduler',
+        version: 1,
+        data: {
+          tasks: [{ id: 't', name: '古い', hours: 3 }],
+          placements: [{ id: 'p', taskId: 't', date: '2026-12-15', slotStart: 13, hours: 3, pinned: true }],
+          settings: { dayStart: 10, dayEnd: 19, workCutoff: 17, workWeekdays: [], blockedSlots: { '1': [13] } },
+        },
+      }),
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.settings.slotLength).toBe(1);
+    expect(r.data.settings.blockedSlots).toEqual({ '1': [13, 14, 15] });
+    expect(r.data.placements.map((p) => [p.slotStart, p.hours, p.pinned])).toEqual([
+      [13, 1, true],
+      [14, 1, true],
+      [15, 1, true],
+    ]);
   });
 });

@@ -3,16 +3,15 @@
 import { weekdayOf } from './dateUtils';
 import type { Settings, Slot, TimePref, WorkOverrides } from './types';
 
-export const SLOT_LENGTH = 3;
-
 /**
- * 活動時間を 3 時間ごとの枠に分ける。
- * 割り切れないときは最後に短い枠を作る（例: 9〜20 → 9-12 / 12-15 / 15-18 / 18-20）
+ * 活動時間を枠に分ける（通常は1時間ごと: 10〜19 → 10-11 / 11-12 / … / 18-19）。
+ * 割り切れないときは最後に短い枠を作る（3時間枠の例: 9〜20 → 9-12 / 12-15 / 15-18 / 18-20）
  */
 export function getSlots(settings: Settings): Slot[] {
+  const len = settings.slotLength > 0 ? settings.slotLength : 1;
   const slots: Slot[] = [];
-  for (let s = settings.dayStart; s < settings.dayEnd; s += SLOT_LENGTH) {
-    slots.push({ start: s, end: Math.min(s + SLOT_LENGTH, settings.dayEnd) });
+  for (let s = settings.dayStart; s < settings.dayEnd; s += len) {
+    slots.push({ start: s, end: Math.min(s + len, settings.dayEnd) });
   }
   return slots;
 }

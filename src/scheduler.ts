@@ -12,19 +12,12 @@
 //  7. 入らなかったタスクは unscheduled として返す（画面で警告）
 
 import { addDays, dateRange } from './dateUtils';
-import {
-  findSlot,
-  getSlots,
-  isPast,
-  isSlotUsable,
-  slotBlockReason,
-  SLOT_LENGTH,
-  slotLength,
-  slotPeriod,
-} from './slots';
+import { findSlot, getSlots, isPast, isSlotUsable, slotBlockReason, slotLength, slotPeriod } from './slots';
 import type { Placement, Settings, Slot, Task, WorkOverrides } from './types';
 
 export const SCHEDULE_DAYS = 14;
+/** 「1日あたりの時間」が空欄のタスクを、1日に何時間ずつ入れるか */
+export const DEFAULT_DAILY_HOURS = 3;
 const EPS = 1e-6;
 
 export interface Clock {
@@ -138,7 +131,8 @@ class TaskPlacer {
   readonly placed: Placement[] = [];
   readonly reserveDates: string[] = [];
   private readonly hoursByDay = new Map<string, number>();
-  private readonly countByDay = new Map<string, number>();
+  /** その日にこのタスクが入っている時間帯（続けて置くために使う） */
+  private readonly rangesByDay = new Map<string, Slot[]>();
   private readonly slots: Slot[];
 
   constructor(
@@ -148,12 +142,15 @@ class TaskPlacer {
     existing: Placement[],
   ) {
     this.slots = getSlots(ctx.settings);
-    for (const p of existing) this.count(p.date, p.hours);
+    for (const p of existing) {
+      const slot = findSlot(ctx.settings, p.slotStart) ?? { start: p.slotStart, end: p.slotStart + p.hours };
+      this.count(p.date, slot, p.hours);
+    }
   }
 
-  private count(date: string, hours: number) {
+  private count(date: string, slot: Slot, hours: number) {
     this.hoursByDay.set(date, (this.hoursByDay.get(date) ?? 0) + hours);
-    this.countByDay.set(date, (this.countByDay.get(date) ?? 0) + 1);
+    this.rangesByDay.set(date, [...(this.rangesByDay.get(date) ?? []), slot]);
   }
 
   /** その日にこのタスクがすでに何時間入っているか */
@@ -161,8 +158,9 @@ class TaskPlacer {
     return this.hoursByDay.get(date) ?? 0;
   }
 
-  blocksOn(date: string): number {
-    return this.countByDay.get(date) ?? 0;
+  /** その枠が、同じ日のこのタスクの枠のすぐ前かすぐ後か */
+  isAdjacent(date: string, slot: Slot): boolean {
+    return (this.rangesByDay.get(date) ?? []).some((r) => r.end === slot.start || r.start === slot.end);
   }
 
   /** その日の、使える枠と空いている枠 */
@@ -170,6 +168,12 @@ class TaskPlacer {
     const usable = this.slots.filter((s) => isPlaceable(date, s, this.ctx));
     const free = usable.filter((s) => !this.occupied.has(slotKey(date, s.start)));
     return { usable, free };
+  }
+
+  /** その日の混み具合（埋まっている時間 ÷ 3。枠の長さによらず同じ物差しにする） */
+  load(usable: Slot[], free: Slot[]): number {
+    const sum = (ss: Slot[]) => ss.reduce((s, x) => s + slotLength(x), 0);
+    return (sum(usable) - sum(free)) / 3;
   }
 
   /** このタスクを置ける日（今日〜締め切り日。2週間の外は除く。使える枠が1つもない日も除く） */
@@ -180,6 +184,16 @@ class TaskPlacer {
     );
   }
 
+  /** slot を含む「続いて空いている枠」の合計時間 */
+  freeRunHours(slot: Slot, free: Slot[]): number {
+    const byStart = new Map(free.map((s) => [s.start, s]));
+    const byEnd = new Map(free.map((s) => [s.end, s]));
+    let total = slotLength(slot);
+    for (let cur = byEnd.get(slot.start); cur; cur = byEnd.get(cur.start)) total += slotLength(cur);
+    for (let cur = byStart.get(slot.end); cur; cur = byStart.get(cur.end)) total += slotLength(cur);
+    return total;
+  }
+
   prefMismatch(slot: Slot): boolean {
     return this.task.timePref !== 'any' && slotPeriod(slot) !== this.task.timePref;
   }
@@ -188,7 +202,7 @@ class TaskPlacer {
     const h = round2(Math.min(hours, slotLength(slot)));
     this.placed.push({ id: newId(), taskId: this.task.id, date, slotStart: slot.start, hours: h, pinned: false });
     this.occupied.add(slotKey(date, slot.start));
-    this.count(date, h);
+    this.count(date, slot, h);
     if (relaxed) this.reserveDates.push(date);
     return h;
   }
@@ -203,7 +217,10 @@ class TaskPlacer {
       let bestScore = Infinity;
       for (const slot of free) {
         const score =
-          (this.prefMismatch(slot) ? 10 : 0) + (slotLength(slot) < left - EPS ? 3 : 0) + slot.start * 0.01;
+          (this.prefMismatch(slot) ? 10 : 0) +
+          (this.isAdjacent(date, slot) ? -5 : 0) + // 同じタスクの枠に続けて置く
+          (slotLength(slot) < left - EPS ? 3 : 0) +
+          slot.start * 0.01;
         if (score < bestScore) {
           best = slot;
           bestScore = score;
@@ -217,13 +234,14 @@ class TaskPlacer {
 
 /**
  * 合計時間のタスクを置く。
- * 「1日あたりの時間」（なければ1枠=3時間）ごとに区切り、候補日の中に等間隔に散らす。
+ * 「1日あたりの時間」（なければ3時間）ごとに区切り、候補日の中に等間隔に散らす。
+ * 同じ日の分は、なるべく続いた枠にまとめる。
  * 散らしきれなかった分は、空いている日に詰める（締め切りが近ければ空き枠も使う）。
  * 戻り値: 置けなかった時間
  */
 function placeTotal(placer: TaskPlacer, task: Task, hours: number, ctx: ScheduleContext, anchorDate?: string): number {
   let remaining = hours;
-  const perDay = task.dailyHours ?? SLOT_LENGTH;
+  const perDay = task.dailyHours ?? DEFAULT_DAILY_HOURS;
   const days = placer.candidateDays();
 
   // --- 1回目: 等間隔の目標日の近くに置く（1日1枠の空きは必ず残す） ---
@@ -244,15 +262,18 @@ function placeTotal(placer: TaskPlacer, task: Task, hours: number, ctx: Schedule
       let best: { date: string; slot: Slot; score: number } | null = null;
       for (let di = 0; di < days.length; di++) {
         const date = days[di];
-        if (perDay - placer.hoursOn(date) <= EPS) continue;
+        const capLeft = perDay - placer.hoursOn(date);
+        if (capLeft <= EPS) continue;
         const { usable, free } = placer.daySlots(date);
         if (free.length < 2) continue; // ルール5
-        const load = usable.length - free.length;
+        const load = placer.load(usable, free);
+        const want = Math.min(remaining, capLeft);
         for (const slot of free) {
           let score = Math.abs(di - target); // 目標日から離れるほど悪い
           score += load * 1.5; // 混んでいる日は避ける
           if (placer.prefMismatch(slot)) score += 2; // ルール3
-          if (slotLength(slot) < Math.min(perDay, remaining) - EPS) score += 0.5;
+          if (placer.freeRunHours(slot, free) < want - EPS) score += 0.5; // 続けて置けない
+          if (placer.isAdjacent(date, slot)) score -= 0.5;
           score += slot.start * 0.001;
           if (!best || score < best.score) best = { date, slot, score };
         }
@@ -277,12 +298,13 @@ function placeTotal(placer: TaskPlacer, task: Task, hours: number, ctx: Schedule
           if (cap - placer.hoursOn(date) <= EPS) continue;
           const { usable, free } = placer.daySlots(date);
           if (free.length === 0 || (!relaxed && free.length < 2)) continue;
-          const load = usable.length - free.length;
+          const load = placer.load(usable, free);
           for (const slot of free) {
-            let score = placer.blocksOn(date) * 100; // 同じ日に重ねない
+            let score = Math.ceil(placer.hoursOn(date) / 3 - EPS) * 100; // 同じ日に重ねない（3時間ごとに）
             if (placer.prefMismatch(slot)) score += 10;
+            if (placer.isAdjacent(date, slot)) score -= 5;
             score += load * 2;
-            if (slotLength(slot) < remaining - EPS) score += 3;
+            if (slotLength(slot) < Math.min(remaining, 3) - EPS) score += 3;
             score += di;
             score += slot.start * 0.01;
             if (!best || score < best.score) best = { date, slot, score };
@@ -302,7 +324,7 @@ function placeTotal(placer: TaskPlacer, task: Task, hours: number, ctx: Schedule
  * 戻り値: 置けなかった時間の合計
  */
 function placeDaily(placer: TaskPlacer, task: Task, ctx: ScheduleContext, onlyDate?: string): number {
-  const perDay = task.dailyHours ?? SLOT_LENGTH;
+  const perDay = task.dailyHours ?? DEFAULT_DAILY_HOURS;
   const relaxedOk = deadlineInWindow(task, ctx);
   let missing = 0;
   for (const date of placer.candidateDays()) {

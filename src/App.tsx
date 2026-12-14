@@ -17,7 +17,13 @@ import {
 } from './scheduler';
 import BackupPanel, { daysSince } from './components/BackupPanel';
 import type { BackupData } from './backup';
-import { normalizeOverrides, normalizePlacements, normalizeSettings, normalizeTasks } from './normalize';
+import {
+  normalizeOverrides,
+  normalizePlacements,
+  normalizeSettings,
+  normalizeTasks,
+  splitLongPlacements,
+} from './normalize';
 import { findSlot, getSlots, isWorkDay } from './slots';
 import { useClock, useStoredState } from './storage';
 import { DEFAULT_SETTINGS, type Placement, type Settings, type Task, type WorkOverrides } from './types';
@@ -25,7 +31,10 @@ import { APP_VERSION } from './version';
 
 export default function App() {
   const [tasks, setTasks] = useStoredState<Task[]>('tasks', [], normalizeTasks);
-  const [placements, setPlacements] = useStoredState<Placement[]>('placements', [], normalizePlacements);
+  // 3時間枠だったころのブロックは、読み込むときに1時間ずつに分ける
+  const [placements, setPlacements] = useStoredState<Placement[]>('placements', [], (v) =>
+    splitLongPlacements(normalizePlacements(v)),
+  );
   const [settings, setSettings] = useStoredState<Settings>('settings', DEFAULT_SETTINGS, normalizeSettings);
   const [overrides, setOverrides] = useStoredState<WorkOverrides>('workOverrides', {}, normalizeOverrides);
   const [unscheduled, setUnscheduled] = useStoredState<Unscheduled[]>('unscheduled', [], (v) =>

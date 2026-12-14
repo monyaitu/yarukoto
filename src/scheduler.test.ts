@@ -31,9 +31,13 @@ function task(partial: Partial<Task> & { name: string }): Task {
   };
 }
 
+/**
+ * ここより下のテストの多くは、ルールを確かめやすい「3時間枠」で書いている（slotLength: 3）。
+ * 1時間枠（アプリの初期設定）のテストは「1時間枠」の describe にまとめている。
+ */
 function ctx(partial: Partial<ScheduleContext> = {}, settings: Partial<Settings> = {}): ScheduleContext {
   return {
-    settings: { ...DEFAULT_SETTINGS, ...settings },
+    settings: { ...DEFAULT_SETTINGS, slotLength: 3, ...settings },
     overrides: {},
     clock: { today: TODAY, hour: 0 },
     ...partial,
@@ -50,8 +54,15 @@ function totalHours(placements: Placement[], taskId: string): number {
 }
 
 describe('時間枠', () => {
-  it('初期設定は 10-13 / 13-16 / 16-19 の3枠', () => {
-    expect(getSlots(DEFAULT_SETTINGS)).toEqual([
+  it('初期設定は 10:00〜19:00 を1時間ごとに分けた9枠', () => {
+    const slots = getSlots(DEFAULT_SETTINGS);
+    expect(slots).toHaveLength(9);
+    expect(slots[0]).toEqual({ start: 10, end: 11 });
+    expect(slots[8]).toEqual({ start: 18, end: 19 });
+  });
+
+  it('3時間枠では 10-13 / 13-16 / 16-19 の3枠', () => {
+    expect(getSlots({ ...DEFAULT_SETTINGS, slotLength: 3 })).toEqual([
       { start: 10, end: 13 },
       { start: 13, end: 16 },
       { start: 16, end: 19 },
@@ -59,7 +70,7 @@ describe('時間枠', () => {
   });
 
   it('割り切れない活動時間では最後に短い枠を作る', () => {
-    expect(getSlots({ ...DEFAULT_SETTINGS, dayStart: 9, dayEnd: 20 })).toEqual([
+    expect(getSlots({ ...DEFAULT_SETTINGS, slotLength: 3, dayStart: 9, dayEnd: 20 })).toEqual([
       { start: 9, end: 12 },
       { start: 12, end: 15 },
       { start: 15, end: 18 },
@@ -373,6 +384,81 @@ describe('毎日のタスク', () => {
     expect(r.moved).toHaveLength(1);
     expect(r.moved[0].to.every((x) => x.date === TODAY && x.slotStart !== 16)).toBe(true);
     expect(r.failed).toEqual([]);
+  });
+});
+
+describe('1時間枠（アプリの初期設定）', () => {
+  const ctx1 = (partial: Partial<ScheduleContext> = {}, settings: Partial<Settings> = {}) =>
+    ctx(partial, { slotLength: 1, ...settings });
+  const startsOn = (ps: Placement[], date: string, id: string) =>
+    ps
+      .filter((p) => p.date === date && p.taskId === id)
+      .map((p) => p.slotStart)
+      .sort((a, b) => a - b);
+
+  it('バイトの日は 17-18・18-19 に入らず、16-17 までは使える', () => {
+    const days = dateRange(TODAY, 14);
+    const overrides = Object.fromEntries(days.map((d) => [d, true]));
+    const r = buildSchedule(manyTasks(30, { timePref: 'evening' }), [], ctx1({ overrides }));
+
+    expect(r.placements.length).toBeGreaterThan(0);
+    expect(r.placements.every((p) => p.slotStart !== 17 && p.slotStart !== 18)).toBe(true);
+    expect(r.placements.some((p) => p.slotStart === 16)).toBe(true);
+  });
+
+  it('バイトの日の 17-18 にはドラッグ＆ドロップでも入れられない', () => {
+    const p: Placement = { id: 'p1', taskId: 'x', date: TODAY, slotStart: 10, hours: 1, pinned: false };
+    const c = ctx1({ overrides: { [TODAY]: true } });
+    expect(canMoveTo([p], 'p1', TODAY, 17, c).ok).toBe(false);
+    expect(canMoveTo([p], 'p1', TODAY, 16, c).ok).toBe(true);
+  });
+
+  it('3時間のタスクは、同じ日の続いた3つの枠にまとめる', () => {
+    const t = task({ name: '3時間', hours: 3 });
+    const r = buildSchedule([t], [], ctx1());
+    expect(r.placements).toHaveLength(3);
+    expect(startsOn(r.placements, TODAY, t.id)).toEqual([10, 11, 12]);
+  });
+
+  it('夕方希望なら 16-17・17-18・18-19 にまとめる', () => {
+    const t = task({ name: '夕方', hours: 3, timePref: 'evening' });
+    const r = buildSchedule([t], [], ctx1());
+    expect(startsOn(r.placements, TODAY, t.id)).toEqual([16, 17, 18]);
+  });
+
+  it('毎日2時間のタスクは、毎日続いた2つの枠に入れる', () => {
+    const t = task({ name: '毎日', mode: 'daily', dailyHours: 2, deadline: addDays(TODAY, 3) });
+    const r = buildSchedule([t], [], ctx1());
+    for (const d of dateRange(TODAY, 4)) {
+      const s = startsOn(r.placements, d, t.id);
+      expect(s).toHaveLength(2);
+      expect(s[1] - s[0]).toBe(1);
+    }
+  });
+
+  it('合計6時間・1日2時間・締め切り10日後 → 3日に2時間ずつ散らす', () => {
+    const t = task({ name: 'レポート', hours: 6, dailyHours: 2, deadline: addDays(TODAY, 9) });
+    const r = buildSchedule([t], [], ctx1());
+    const dates = [...new Set(r.placements.map((p) => p.date))].sort();
+    expect(dates).toEqual([TODAY, addDays(TODAY, 3), addDays(TODAY, 6)]);
+    for (const d of dates) expect(startsOn(r.placements, d, t.id)).toHaveLength(2);
+  });
+
+  it('どの日も1枠は空きが残る', () => {
+    const r = buildSchedule(manyTasks(80), [], ctx1());
+    for (const d of dateRange(TODAY, 14)) {
+      expect(r.placements.filter((p) => p.date === d).length).toBeLessThanOrEqual(8);
+    }
+  });
+
+  it('後からバイトの日にすると、17-18・18-19 の分を別の枠へ移す', () => {
+    const t = task({ name: '夕方', hours: 3, timePref: 'evening' });
+    const first = buildSchedule([t], [], ctx1());
+    const r = relocateInvalid([t], first.placements, ctx1({ overrides: { [TODAY]: true } }));
+
+    expect(r.moved).toHaveLength(2);
+    expect(r.placements.some((p) => p.date === TODAY && (p.slotStart === 17 || p.slotStart === 18))).toBe(false);
+    expect(totalHours(r.placements, t.id)).toBe(3);
   });
 });
 
