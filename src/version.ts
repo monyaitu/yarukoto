@@ -1,2 +1,2 @@
 // アプリのバージョン。修正して公開し直すたびに上げると、スマホで更新されたか確かめられる
-export const APP_VERSION = '2.1.1';
+export const APP_VERSION = '2.1.2';

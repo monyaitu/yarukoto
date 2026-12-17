@@ -41,6 +41,7 @@ import { findSlot, getSlots, isWorkDay } from './slots';
 import { useClock, useStoredState } from './storage';
 import { DEFAULT_SETTINGS, type Placement, type Settings, type Task, type WorkOverrides } from './types';
 import { APP_VERSION } from './version';
+import UpdateBanner from './components/UpdateBanner';
 
 export default function App() {
   const [tasks, setTasks] = useStoredState<Task[]>('tasks', [], normalizeTasks);
@@ -230,6 +231,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <UpdateBanner />
       <header className="app-header">
         <div className="header-top">
           <h1>やること自動スケジューラー</h1>

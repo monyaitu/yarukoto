@@ -2,7 +2,7 @@
 // - ネットにつながっていれば、いつも最新版を取りに行く（更新がすぐ反映される）
 // - つながっていなければ、前に保存しておいた版を表示する
 
-const CACHE = 'task-scheduler-cache-v1';
+const CACHE = 'task-scheduler-cache-v2';
 const INDEX_URL = new URL('./', self.registration.scope).href;
 
 self.addEventListener('install', (event) => {
@@ -48,7 +48,9 @@ self.addEventListener('fetch', (event) => {
     (async () => {
       const cache = await caches.open(CACHE);
       try {
-        const res = await fetch(req, req.mode === 'navigate' ? { cache: 'no-cache' } : undefined);
+        // ページ本体と version.json は、ブラウザの一時保存を使わず毎回取りに行く
+        const fresh = req.mode === 'navigate' || req.url.endsWith('/version.json');
+        const res = fresh ? await fetch(req.url, { cache: 'no-store' }) : await fetch(req);
         if (res.ok) await cache.put(req, res.clone());
         return res;
       } catch {
