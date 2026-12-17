@@ -7,6 +7,7 @@ import {
   normalizeTasks,
   splitLongPlacements,
 } from './normalize';
+import { normalizeFocusSettings, normalizeSessions, type FocusSettings, type Session } from './focus';
 import type { Placement, Settings, Task, WorkOverrides } from './types';
 
 export const BACKUP_APP = 'task-auto-scheduler';
@@ -18,6 +19,10 @@ export interface BackupData {
   placements: Placement[];
   settings: Settings;
   workOverrides: WorkOverrides;
+  /** 作業記録（古いバックアップにはない） */
+  sessions: Session[];
+  /** 集中タイマーの設定（古いバックアップにはない） */
+  focusSettings: FocusSettings;
 }
 
 export interface BackupFile {
@@ -87,6 +92,8 @@ export function parseBackup(text: string): ParseResult {
       placements,
       settings,
       workOverrides: normalizeOverrides(data.workOverrides),
+      sessions: normalizeSessions(data.sessions),
+      focusSettings: normalizeFocusSettings(data.focusSettings),
     },
   };
 }

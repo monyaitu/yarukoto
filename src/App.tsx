@@ -4,6 +4,19 @@ import { NoticeList, UnscheduledWarning, type Notice } from './components/Notice
 import SettingsPanel from './components/SettingsPanel';
 import TaskForm, { type TaskInput } from './components/TaskForm';
 import TaskList from './components/TaskList';
+import FocusAlert from './components/FocusAlert';
+import FocusTimerPanel from './components/FocusTimerPanel';
+import Records from './components/Records';
+import {
+  DEFAULT_FOCUS,
+  formatClock,
+  formatDuration,
+  normalizeFocusSettings,
+  normalizeSessions,
+  type FocusSettings,
+  type Session,
+} from './focus';
+import { useFocusTimer } from './useFocusTimer';
 import { dateRange, formatHour, formatMDW } from './dateUtils';
 import {
   buildSchedule,
@@ -45,9 +58,21 @@ export default function App() {
     typeof v === 'string' ? v : null,
   );
 
+  const [sessions, setSessions] = useStoredState<Session[]>('sessions', [], normalizeSessions);
+  const [focusSettings, setFocusSettings] = useStoredState<FocusSettings>(
+    'focusSettings',
+    DEFAULT_FOCUS,
+    normalizeFocusSettings,
+  );
+
   const [notices, setNotices] = useState<Notice[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+
+  const addSession = useCallback((s: Session) => setSessions((list) => [...list, s]), [setSessions]);
+  const focus = useFocusTimer(focusSettings, addSession);
+  // タイマーが動いていたら、開いたときにタイマーの画面を出す
+  const [tab, setTab] = useState<'plan' | 'timer' | 'records'>(() => (focus.timer.phase !== 'idle' ? 'timer' : 'plan'));
 
   const clock = useClock();
   const ctx: ScheduleContext = useMemo(() => ({ settings, overrides, clock }), [settings, overrides, clock]);
@@ -169,17 +194,35 @@ export default function App() {
   };
 
   // ---- バックアップ ----
-  const backupData: BackupData = { tasks, placements, settings, workOverrides: overrides };
+  const backupData: BackupData = {
+    tasks,
+    placements,
+    settings,
+    workOverrides: overrides,
+    sessions,
+    focusSettings,
+  };
 
   const importBackup = (data: BackupData) => {
     setTasks(data.tasks);
     setPlacements(data.placements);
     setSettings(data.settings);
     setOverrides(data.workOverrides);
+    setSessions(data.sessions);
+    setFocusSettings(data.focusSettings);
     setUnscheduled([]);
     setEditingId(null);
     setDirty(true);
     pushNotice('success', 'バックアップから復元しました。');
+  };
+
+  // ---- 集中タイマー ----
+  const stopFocus = () => {
+    const wasFocus = focus.timer.phase === 'focus';
+    const session = focus.stopTimer();
+    if (session) pushNotice('success', `「${session.taskName}」${formatDuration(session.seconds)}を記録しました。`);
+    else if (wasFocus) pushNotice('info', '1分未満だったので記録しませんでした。');
+    return session;
   };
 
   const backupAge = daysSince(lastBackupAt);
@@ -188,18 +231,27 @@ export default function App() {
   return (
     <div className="app">
       <header className="app-header">
-        <h1>やること自動スケジューラー</h1>
-        <div className="header-actions">
-          <button type="button" className={`primary big${dirty ? ' attention' : ''}`} onClick={rebuild}>
-            🔄 スケジュールを作り直す
-          </button>
+        <div className="header-top">
+          <h1>やること自動スケジューラー</h1>
           <button type="button" onClick={() => setShowSettings((v) => !v)}>
             ⚙ 設定
           </button>
         </div>
+        <nav className="tabs" aria-label="画面の切り替え">
+          <button type="button" className={tab === 'plan' ? 'active' : ''} onClick={() => setTab('plan')}>
+            📅 予定
+          </button>
+          <button type="button" className={tab === 'timer' ? 'active' : ''} onClick={() => setTab('timer')}>
+            ⏱ タイマー
+            {focus.timer.phase !== 'idle' && (
+              <span className={`tab-clock phase-${focus.timer.phase}`}>{formatClock(focus.remaining)}</span>
+            )}
+          </button>
+          <button type="button" className={tab === 'records' ? 'active' : ''} onClick={() => setTab('records')}>
+            📊 記録
+          </button>
+        </nav>
       </header>
-
-      {dirty && <p className="dirty-hint">タスクや設定が変わりました。「スケジュールを作り直す」を押すと反映されます。</p>}
 
       <NoticeList notices={notices} onDismiss={(id) => setNotices((n) => n.filter((x) => x.id !== id))} />
 
@@ -223,34 +275,82 @@ export default function App() {
         </>
       )}
 
-      <UnscheduledWarning items={unscheduled} tasks={tasks} />
+      {tab === 'plan' && (
+        <>
+          <div className="plan-actions">
+            <button type="button" className={`primary big${dirty ? ' attention' : ''}`} onClick={rebuild}>
+              🔄 スケジュールを作り直す
+            </button>
+          </div>
+          {dirty && (
+            <p className="dirty-hint">タスクや設定が変わりました。「スケジュールを作り直す」を押すと反映されます。</p>
+          )}
+          <UnscheduledWarning items={unscheduled} tasks={tasks} />
 
-      <div className="task-area">
-        <TaskForm editing={editing} onSubmit={submitTask} onCancel={() => setEditingId(null)} />
-        <TaskList
+          <div className="task-area">
+            <TaskForm editing={editing} onSubmit={submitTask} onCancel={() => setEditingId(null)} />
+            <TaskList
+              tasks={tasks}
+              today={clock.today}
+              editingId={editingId}
+              onEdit={(id) => {
+                setEditingId(id);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onDelete={deleteTask}
+              onToggleDone={toggleDone}
+            />
+          </div>
+
+          <h2 className="section-title">2週間の予定</h2>
+          <Calendar
+            days={days}
+            slots={slots}
+            tasks={tasks}
+            placements={placements}
+            ctx={ctx}
+            onToggleWorkDay={toggleWorkDay}
+            onMove={movePlacementTo}
+            onTogglePin={togglePin}
+          />
+        </>
+      )}
+
+      {tab === 'timer' && (
+        <FocusTimerPanel
+          focus={{ ...focus, stopTimer: stopFocus }}
+          fs={focusSettings}
+          onChangeFs={setFocusSettings}
+          tasks={tasks}
+          placements={placements}
+          sessions={sessions}
+          today={clock.today}
+        />
+      )}
+
+      {tab === 'records' && (
+        <Records
+          sessions={sessions}
           tasks={tasks}
           today={clock.today}
-          editingId={editingId}
-          onEdit={(id) => {
-            setEditingId(id);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+          onAdd={(x) => {
+            addSession(x);
+            pushNotice('success', `「${x.taskName}」${formatDuration(x.seconds)}を記録しました。`);
           }}
-          onDelete={deleteTask}
-          onToggleDone={toggleDone}
+          onDelete={(id) => setSessions((list) => list.filter((x) => x.id !== id))}
         />
-      </div>
+      )}
 
-      <h2 className="section-title">2週間の予定</h2>
-      <Calendar
-        days={days}
-        slots={slots}
-        tasks={tasks}
-        placements={placements}
-        ctx={ctx}
-        onToggleWorkDay={toggleWorkDay}
-        onMove={movePlacementTo}
-        onTogglePin={togglePin}
-      />
+      {focus.alert && (
+        <FocusAlert
+          events={focus.alert}
+          onFocusAgain={() => {
+            focus.start({ id: focus.timer.taskId, name: focus.timer.taskName });
+            setTab('timer');
+          }}
+          onClose={focus.dismissAlert}
+        />
+      )}
 
       <footer className="app-footer">
         {needsBackup && (

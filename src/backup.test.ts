@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BACKUP_VERSION, backupFileName, createBackup, parseBackup, type BackupData } from './backup';
+import { DEFAULT_FOCUS } from './focus';
 import { DEFAULT_SETTINGS } from './types';
 
 const sample: BackupData = {
@@ -19,6 +20,11 @@ const sample: BackupData = {
   placements: [{ id: 'p1', taskId: 't1', date: '2026-12-15', slotStart: 10, hours: 1, pinned: true }],
   settings: { ...DEFAULT_SETTINGS, workWeekdays: [2, 5], blockedSlots: { '1': [10] } },
   workOverrides: { '2026-12-16': true },
+  sessions: [
+    { id: 's1', taskId: 't1', taskName: 'レポート', date: '2026-12-15', startedAt: 1, seconds: 1500, source: 'timer' },
+    { id: 's2', taskId: null, taskName: '読書', date: '2026-12-15', startedAt: 2, seconds: 600, source: 'manual' },
+  ],
+  focusSettings: { focusMinutes: 50, breakMinutes: 10, sound: false },
 };
 
 describe('バックアップ', () => {
@@ -92,6 +98,8 @@ describe('バックアップ', () => {
     expect(r.data.settings).toEqual(DEFAULT_SETTINGS);
     expect(r.data.placements).toEqual([]);
     expect(r.data.workOverrides).toEqual({});
+    expect(r.data.sessions).toEqual([]);
+    expect(r.data.focusSettings).toEqual(DEFAULT_FOCUS);
   });
 
   it('「合計時間」で登録していた古いタスクは、1日あたりの時間に読み替える', () => {

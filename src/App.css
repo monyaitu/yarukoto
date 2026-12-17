@@ -855,6 +855,405 @@ summary {
   }
 }
 
+/* ---------- タブ ---------- */
+
+.header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  width: 100%;
+  background: #e8ebef;
+  border-radius: 10px;
+  padding: 4px;
+}
+
+.tabs button {
+  flex: 1;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  padding: 8px 4px;
+  font-weight: 600;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tabs button.active {
+  background: #fff;
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.tab-clock {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+  border-radius: 999px;
+  padding: 0 6px;
+  color: #fff;
+  background: var(--high);
+}
+
+.tab-clock.phase-break {
+  background: var(--low);
+}
+
+.plan-actions {
+  margin-bottom: 10px;
+}
+
+.plan-actions button {
+  width: 100%;
+  max-width: 420px;
+}
+
+/* ---------- 集中タイマー ---------- */
+
+.timer-card {
+  max-width: 640px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.timer-card.phase-focus {
+  border-color: var(--high);
+}
+
+.timer-card.phase-break {
+  border-color: var(--low);
+}
+
+.timer-running {
+  text-align: center;
+}
+
+.timer-phase {
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.phase-focus .timer-phase {
+  color: var(--high);
+}
+
+.phase-break .timer-phase {
+  color: var(--low);
+}
+
+.timer-task {
+  font-size: 1.1rem;
+  margin-top: 4px;
+  word-break: break-word;
+}
+
+.timer-clock {
+  font-size: clamp(3.5rem, 18vw, 6rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  margin: 12px 0;
+}
+
+.timer-progress {
+  height: 8px;
+  background: #eceef1;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.timer-progress > div {
+  height: 100%;
+  background: var(--high);
+  transition: width 0.5s linear;
+}
+
+.phase-break .timer-progress > div {
+  background: var(--low);
+}
+
+.timer-buttons {
+  justify-content: center;
+}
+
+.timer-settings input {
+  max-width: 140px;
+}
+
+.timer-sound {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.timer-start {
+  width: 100%;
+  font-size: 1.1rem;
+  padding: 14px;
+}
+
+.today-plan {
+  margin-top: 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+.today-plan h3,
+.records h3 {
+  font-size: 0.98rem;
+  margin: 0 0 8px;
+}
+
+.today-plan h3 small,
+.records h3 small {
+  color: var(--muted);
+  font-weight: normal;
+  margin-left: 6px;
+}
+
+.today-plan ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.plan-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    'main start'
+    'bar start';
+  gap: 4px 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid #f0f1f3;
+}
+
+.plan-main {
+  grid-area: main;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.plan-name {
+  font-weight: 600;
+}
+
+.plan-nums {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.plan-bar {
+  grid-area: bar;
+  height: 6px;
+  background: #eceef1;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.plan-bar > div {
+  height: 100%;
+  background: var(--accent);
+}
+
+.plan-row.prio-high .plan-bar > div {
+  background: var(--high);
+}
+.plan-row.prio-medium .plan-bar > div {
+  background: var(--medium);
+}
+.plan-row.prio-low .plan-bar > div {
+  background: var(--low);
+}
+
+.plan-start {
+  grid-area: start;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  padding: 0;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* ---------- お知らせ（集中・休憩おわり） ---------- */
+
+.alert-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(20, 24, 31, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: fade-in 0.2s ease-out;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.alert-box {
+  background: #fff;
+  border-radius: 16px;
+  padding: 22px;
+  max-width: 420px;
+  width: 100%;
+  text-align: center;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+}
+
+.alert-box h2 {
+  font-size: 1.2rem;
+  margin: 0 0 10px;
+}
+
+.alert-recorded {
+  background: #e7f6ec;
+  color: #1d6b42;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-weight: 600;
+}
+
+.alert-box .buttons {
+  flex-direction: column;
+}
+
+.alert-box .buttons button {
+  width: 100%;
+}
+
+/* ---------- 作業記録 ---------- */
+
+.range-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.range-summary,
+.day-record {
+  border-top: 1px solid var(--border);
+  padding: 12px 0 4px;
+}
+
+.day-record h3 .today-label {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.bars {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+
+.bars li {
+  display: grid;
+  grid-template-columns: minmax(70px, 30%) 1fr auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.88rem;
+}
+
+.bar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-track {
+  height: 12px;
+  background: #eceef1;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+.bar-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.day-record details {
+  font-size: 0.88rem;
+  margin-bottom: 6px;
+}
+
+.day-record summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.session-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.session-list li {
+  display: grid;
+  grid-template-columns: 52px 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 1px solid #f0f1f3;
+}
+
+.session-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.session-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-dur small {
+  color: var(--muted);
+}
+
+button.small {
+  padding: 2px 8px;
+  font-size: 0.8rem;
+  min-height: 0;
+}
+
+.manual-add {
+  max-width: 640px;
+}
+
 /* ---------- 画面幅による調整 ---------- */
 
 @media (max-width: 860px) {
