@@ -49,11 +49,8 @@ export default function FocusTimerPanel({ focus, fs, onChangeFs, tasks, placemen
     }
   };
 
-  const setMinutes = (key: 'focusMinutes' | 'breakMinutes', value: string) => {
-    const n = Math.round(Number(value));
-    if (!Number.isFinite(n)) return;
-    const min = key === 'focusMinutes' ? 1 : 0;
-    onChangeFs({ ...fs, [key]: Math.min(600, Math.max(min, n)) });
+  const setMinutes = (key: 'focusMinutes' | 'breakMinutes', n: number) => {
+    onChangeFs({ ...fs, [key]: n });
   };
 
   const running = timer.phase !== 'idle';
@@ -136,29 +133,21 @@ export default function FocusTimerPanel({ focus, fs, onChangeFs, tasks, placemen
             </label>
           )}
 
-          <div className="field-row timer-settings">
-            <label className="field">
-              <span>集中（分）</span>
-              <input
-                type="number"
-                min="1"
-                max="600"
-                inputMode="numeric"
-                value={fs.focusMinutes}
-                onChange={(e) => setMinutes('focusMinutes', e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span>休憩（分）</span>
-              <input
-                type="number"
-                min="0"
-                max="600"
-                inputMode="numeric"
-                value={fs.breakMinutes}
-                onChange={(e) => setMinutes('breakMinutes', e.target.value)}
-              />
-            </label>
+          <div className="timer-settings">
+            <MinutesInput
+              label="集中（分）"
+              value={fs.focusMinutes}
+              min={1}
+              presets={[15, 25, 45, 60, 90]}
+              onCommit={(n) => setMinutes('focusMinutes', n)}
+            />
+            <MinutesInput
+              label="休憩（分）"
+              value={fs.breakMinutes}
+              min={0}
+              presets={[0, 5, 10, 15]}
+              onCommit={(n) => setMinutes('breakMinutes', n)}
+            />
           </div>
           <div className="timer-sound">
             <label className="chip">
@@ -220,5 +209,65 @@ export default function FocusTimerPanel({ focus, fs, onChangeFs, tasks, placemen
         </ul>
       </div>
     </section>
+  );
+}
+
+/** 分数の入力欄。入力中は自由に書けて（空にもできる）、欄を離れたときに確定する */
+function MinutesInput({
+  label,
+  value,
+  min,
+  presets,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  presets: number[];
+  onCommit: (n: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+
+  const commit = () => {
+    const n = Math.round(Number(draft));
+    if (draft.trim() === '' || !Number.isFinite(n)) {
+      setDraft(String(value));
+      return;
+    }
+    const clamped = Math.min(600, Math.max(min, n));
+    setDraft(String(clamped));
+    if (clamped !== value) onCommit(clamped);
+  };
+
+  return (
+    <div className="field minutes-field">
+      <label>
+        <span>{label}</span>
+        <input
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value.replace(/[^0-9０-９]/g, '').replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xfee0)))}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          }}
+        />
+      </label>
+      <div className="minute-presets">
+        {presets.map((p) => (
+          <button
+            key={p}
+            type="button"
+            className={p === value ? 'active' : ''}
+            onClick={() => onCommit(p)}
+          >
+            {p}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

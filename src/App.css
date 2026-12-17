@@ -1304,3 +1304,39 @@ button.small {
     font-size: 0.74rem;
   }
 }
+
+/* 集中・休憩の分数入力 */
+.timer-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.minutes-field label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.minutes-field label span {
+  min-width: 5.5em;
+}
+.minutes-field input {
+  width: 5em;
+  font-size: 18px;
+  text-align: center;
+}
+.minute-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.minute-presets button {
+  min-width: 44px;
+  padding: 6px 10px;
+  border-radius: 999px;
+}
+.minute-presets button.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
