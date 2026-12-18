@@ -48,6 +48,8 @@ export interface Settings {
   workWeekdays: number[];
   /** 曜日ごとの「使わない枠」。キーは曜日 "0"〜"6"、値は枠の開始時刻の配列 */
   blockedSlots: Record<string, number[]>;
+  /** 毎日の昼休み（この時刻から1時間）。null なら昼休みなし */
+  lunchStart: number | null;
 }
 
 /** 日付ごとのバイト設定（曜日設定より優先）。true=バイトの日 / false=バイトなし */
@@ -65,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   workCutoff: 17,
   workWeekdays: [],
   blockedSlots: {},
+  lunchStart: 12,
 };
 
 export const PRIORITY_LABEL: Record<Priority, string> = {

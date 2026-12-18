@@ -432,6 +432,7 @@ export function canMoveTo(
   if (reason === 'work') {
     return { ok: false, reason: `バイトの日は ${ctx.settings.workCutoff}:00 以降にかかる枠は使えません` };
   }
+  if (reason === 'lunch') return { ok: false, reason: 'この枠は昼休みです' };
   if (reason === 'blocked') return { ok: false, reason: 'この枠は「使わない枠」に設定されています' };
   if (p.hours > slotLength(slot) + EPS) {
     return { ok: false, reason: `この枠は${slotLength(slot)}時間しかないため、${p.hours}時間分のブロックは入りません` };

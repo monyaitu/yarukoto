@@ -1354,3 +1354,11 @@ button.small {
   border: 1px solid #93c5fd;
   font-weight: 600;
 }
+
+/* 昼休み */
+.cell.unavailable.lunch {
+  background: #fef3c7;
+}
+.cell.lunch .cell-label {
+  color: #92400e;
+}

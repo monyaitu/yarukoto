@@ -42,6 +42,8 @@ export function normalizeSettings(v: unknown): Settings {
       ? v.workWeekdays.filter((n): n is number => Number.isInteger(n) && n >= 0 && n <= 6)
       : [],
     blockedSlots,
+    // 昼休みの設定がない古いデータは 12:00〜13:00 にする
+    lunchStart: v.lunchStart === null ? null : isHour(v.lunchStart) && v.lunchStart < 24 ? v.lunchStart : 12,
   };
 }
 

@@ -98,6 +98,7 @@ export default function Calendar({ days, slots, tasks, placements, ctx, onToggle
                     'cell',
                     d === ctx.clock.today ? 'today' : '',
                     reason ? 'unavailable' : '',
+                    reason === 'lunch' ? 'lunch' : '',
                     past ? 'past' : '',
                     droppable ? 'droppable' : '',
                     droppable && hoverKey === key ? 'hover' : '',
@@ -140,7 +141,7 @@ export default function Calendar({ days, slots, tasks, placements, ctx, onToggle
                           onTogglePin={() => onTogglePin(p.id)}
                         />
                       ) : reason ? (
-                        <span className="cell-label">{reason === 'work' ? 'バイト' : '使わない'}</span>
+                        <span className="cell-label">{reason === 'lunch' ? '🍙 昼休み' : reason === 'work' ? 'バイト' : '使わない'}</span>
                       ) : null}
                     </td>
                   );

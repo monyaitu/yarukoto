@@ -32,7 +32,8 @@ function task(partial: Partial<Task> & { name: string }): Task {
 
 function ctx(partial: Partial<ScheduleContext> = {}, settings: Partial<Settings> = {}): ScheduleContext {
   return {
-    settings: { ...DEFAULT_SETTINGS, ...settings },
+    // 昼休み以外のルールのテストでは、昼休みなしで数える（昼休みは専用のテストで確かめる）
+    settings: { ...DEFAULT_SETTINGS, lunchStart: null, ...settings },
     overrides: {},
     clock: { today: TODAY, hour: 0 },
     ...partial,
@@ -177,6 +178,42 @@ describe('バイトの日（17:00 以降の枠に入らない）', () => {
     expect(canMoveTo([p], 'p1', TODAY, 17, c).ok).toBe(false);
     expect(movePlacement([p], 'p1', TODAY, 18, c).ok).toBe(false);
     expect(canMoveTo([p], 'p1', TODAY, 16, c).ok).toBe(true);
+  });
+});
+
+describe('昼休み', () => {
+  it('初期設定では毎日 12:00〜13:00 が昼休みで、タスクを入れない', () => {
+    expect(DEFAULT_SETTINGS.lunchStart).toBe(12);
+    const ts = manyTasks(5, { dailyHours: 2 });
+    const r = buildSchedule(ts, [], ctx({}, { lunchStart: 12 }));
+    expect(r.placements.length).toBeGreaterThan(0);
+    expect(r.placements.some((p) => p.slotStart === 12)).toBe(false);
+  });
+
+  it('昼休みの時間は変えられ、なしにもできる', () => {
+    const ts = manyTasks(5, { dailyHours: 2 });
+    const r13 = buildSchedule(ts, [], ctx({}, { lunchStart: 13 }));
+    expect(r13.placements.some((p) => p.slotStart === 13)).toBe(false);
+    expect(r13.placements.some((p) => p.slotStart === 12)).toBe(true);
+    const none = buildSchedule(ts, [], ctx({}, { lunchStart: null }));
+    expect(none.placements.some((p) => p.slotStart === 12)).toBe(true);
+  });
+
+  it('昼休みの枠へは動かせない', () => {
+    const t = task({ name: '移動' });
+    const c = ctx({}, { lunchStart: 12 });
+    const r = buildSchedule([t], [], c);
+    const check = canMoveTo(r.placements, r.placements[0].id, TODAY, 12, c);
+    expect(check).toEqual({ ok: false, reason: 'この枠は昼休みです' });
+  });
+
+  it('昼休みに入っていた予定は、同じ日の空き枠へ移す', () => {
+    const t = task({ name: '昼にあった' });
+    const old: Placement[] = [{ id: 'p1', taskId: t.id, date: TODAY, slotStart: 12, hours: 1, pinned: true }];
+    const r = relocateInvalid([t], old, ctx({}, { lunchStart: 12 }));
+    expect(r.placements).toHaveLength(1);
+    expect(r.placements[0].date).toBe(TODAY);
+    expect(r.placements[0].slotStart).not.toBe(12);
   });
 });
 

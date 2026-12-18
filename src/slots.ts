@@ -30,10 +30,11 @@ export function isWorkDay(date: string, settings: Settings, overrides: WorkOverr
   return settings.workWeekdays.includes(weekdayOf(date));
 }
 
-export type BlockReason = 'work' | 'blocked' | null;
+export type BlockReason = 'lunch' | 'work' | 'blocked' | null;
 
 /**
  * その枠が使えない理由。使えるなら null。
+ * - 'lunch'  : 毎日の昼休み（lunchStart から1時間）にかかる枠
  * - 'blocked': 曜日ごとに「使わない」と指定した枠
  * - 'work'   : バイトの日で、終了時刻が workCutoff を過ぎる（＝17:00 以降にかかる）枠
  */
@@ -43,6 +44,8 @@ export function slotBlockReason(
   settings: Settings,
   overrides: WorkOverrides,
 ): BlockReason {
+  const lunch = settings.lunchStart;
+  if (lunch !== null && slot.start < lunch + 1 && slot.end > lunch) return 'lunch';
   const blocked = settings.blockedSlots[String(weekdayOf(date))] ?? [];
   if (blocked.includes(slot.start)) return 'blocked';
   if (isWorkDay(date, settings, overrides) && slot.end > settings.workCutoff) return 'work';

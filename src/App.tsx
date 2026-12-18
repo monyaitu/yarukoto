@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Calendar from './components/Calendar';
 import { NoticeList, UnscheduledWarning, type Notice } from './components/Notices';
 import SettingsPanel from './components/SettingsPanel';
@@ -109,6 +109,19 @@ export default function App() {
       setUnscheduled((u) => [...u.filter((x) => !r.failed.some((f) => f.taskId === x.taskId)), ...r.failed]);
     }
   };
+
+  // 開いたとき、今の設定では置けない枠（新しく入った昼休みなど）にあるブロックを同じ日の空き枠へ移す
+  useEffect(() => {
+    const r = relocateInvalid(tasks, placements, ctx);
+    if (r.moved.length === 0 && r.failed.length === 0) return;
+    setPlacements(r.placements);
+    pushNotice('info', '昼休みなど、使えなくなった枠にあった予定を同じ日の空き枠へ移しました。');
+    if (r.failed.length > 0) {
+      setUnscheduled((u) => [...u.filter((x) => !r.failed.some((f) => f.taskId === x.taskId)), ...r.failed]);
+    }
+    // 開いたときに1回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ---- タスク ----
   const submitTask = (input: TaskInput) => {

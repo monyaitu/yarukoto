@@ -76,6 +76,25 @@ export default function SettingsPanel({ settings, overrideCount, onSave, onClear
       </fieldset>
 
       <fieldset>
+        <legend>昼休み</legend>
+        <label className="field">
+          <span>毎日1時間の昼休み</span>
+          <select
+            value={draft.lunchStart === null ? 'none' : String(draft.lunchStart)}
+            onChange={(e) => update({ lunchStart: e.target.value === 'none' ? null : Number(e.target.value) })}
+          >
+            <option value="none">なし</option>
+            {hours(10, 15).map((h) => (
+              <option key={h} value={h}>
+                {formatHour(h)}〜{formatHour(h + 1)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="hint">この時間には、どのタスクも入れません。</p>
+      </fieldset>
+
+      <fieldset>
         <legend>バイト</legend>
         <div className="weekday-checks">
           <span>毎週</span>
