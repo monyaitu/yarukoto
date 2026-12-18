@@ -4,7 +4,8 @@
 // （計算するのはカレンダーに表示する2週間分。日がたって作り直すと、その先の日にも入る）
 //
 // ルール
-//  1. 締め切りが近い → 優先度が高い の順に、各日の枠を先に取る
+//  1. 1日ずつ、タスクが順番に枠を取る。どのタスクが先に取るかは日ごとに入れ替わる
+//     （重要度が同じなら1日ごとに交互。高:中:低 = 3:2:1 の割合で先に取れる日が多くなる）
 //  2. 締め切り日より後には入れない
 //  3. 希望の時間帯があればなるべくその枠へ
 //  4. 同じ日の分は、なるべく続いた枠にまとめる
@@ -12,7 +13,7 @@
 //  6. バイトの日に使えない枠・使わない枠には絶対に置かない
 //  7. 入らなかった分は unscheduled として返す（画面で警告）
 
-import { addDays, dateRange } from './dateUtils';
+import { addDays, dateRange, toDateStr } from './dateUtils';
 import { findSlot, getSlots, isPast, isSlotUsable, slotBlockReason, slotLength, slotPeriod } from './slots';
 import type { Placement, Settings, Slot, Task, WorkOverrides } from './types';
 
@@ -82,7 +83,7 @@ export function newId(): string {
 
 const PRIORITY_RANK = { high: 0, medium: 1, low: 2 } as const;
 
-/** ルール1: 締め切りが近い順 → 優先度が高い順 → 先に登録した順 */
+/** 並べ方の基本（同点のときの決め方）: 締め切りが近い順 → 優先度が高い順 → 先に登録した順 */
 export function compareTasks(a: Task, b: Task): number {
   const da = a.deadline ?? '9999-12-31';
   const db = b.deadline ?? '9999-12-31';
@@ -226,10 +227,52 @@ class TaskPlacer {
   }
 }
 
+/** 重要度ごとの「先に枠を取れる割合」 */
+export const PRIORITY_WEIGHT = { high: 3, medium: 2, low: 1 } as const;
+/** 順番の計算をさかのぼる最大日数 */
+const ROTATION_LOOKBACK_DAYS = 365;
+
+const createdDate = (t: Task) => toDateStr(new Date(t.createdAt));
+
+/**
+ * 日ごとに「どのタスクから先に枠を取るか」の順番を決める（ルール1）。
+ * なめらかな重み付きラウンドロビン：毎日、各タスクに重要度の点を足し、点が一番多いタスクが先頭。
+ * 先頭になったタスクはその日のタスク全員の点の合計を引かれる。
+ * → 同じ重要度なら交互に、重要度に差があれば 3:2:1 の割合で先頭になる。
+ * 作り直しても順番が変わらないよう、タスクを登録した日から数える。
+ */
+export function dailyOrder(tasks: Task[], dates: string[]): Map<string, Task[]> {
+  const out = new Map<string, Task[]>();
+  if (dates.length === 0 || tasks.length === 0) return out;
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  const earliest = tasks.map(createdDate).reduce((a, b) => (a < b ? a : b));
+  const lookbackStart = addDays(first, -ROTATION_LOOKBACK_DAYS);
+  let d = earliest < lookbackStart ? lookbackStart : earliest < first ? earliest : first;
+
+  const credit = new Map<string, number>(tasks.map((t) => [t.id, 0]));
+  const wanted = new Set(dates);
+  while (d <= last) {
+    const active = tasks.filter((t) => createdDate(t) <= d && (t.deadline === null || d <= t.deadline));
+    if (active.length > 0) {
+      let total = 0;
+      for (const t of active) {
+        credit.set(t.id, (credit.get(t.id) ?? 0) + PRIORITY_WEIGHT[t.priority]);
+        total += PRIORITY_WEIGHT[t.priority];
+      }
+      const order = [...active].sort((a, b) => (credit.get(b.id) ?? 0) - (credit.get(a.id) ?? 0) || compareTasks(a, b));
+      credit.set(order[0].id, (credit.get(order[0].id) ?? 0) - total);
+      if (wanted.has(d)) out.set(d, order);
+    }
+    d = addDays(d, 1);
+  }
+  return out;
+}
+
 /**
  * スケジュールを作り直す。
  * - 固定（pinned）のブロックと、過去のブロックはそのまま残す（その日の分として数える）
- * - それ以外は外して、未完了のタスクを置き直す
+ * - それ以外は外して、未完了のタスクを1日ずつ置き直す
  */
 export function buildSchedule(tasks: Task[], placements: Placement[], ctx: ScheduleContext): ScheduleResult {
   const taskIds = new Set(tasks.map((t) => t.id));
@@ -249,37 +292,64 @@ export function buildSchedule(tasks: Task[], placements: Placement[], ctx: Sched
   }
 
   const occupied = new Set(kept.map((p) => slotKey(p.date, p.slotStart)));
-  const result: Placement[] = [...kept];
   const unscheduled: Unscheduled[] = [];
   const reserveUsed: ReserveUse[] = [];
 
+  const active: Task[] = [];
   for (const task of tasks.filter((t) => !t.done).sort(compareTasks)) {
     if (task.deadline !== null && task.deadline < ctx.clock.today) {
       unscheduled.push({ taskId: task.id, taskName: task.name, missingHours: 0, missingDays: 0, reason: 'overdue' });
-      continue;
+    } else {
+      active.push(task);
     }
+  }
 
-    const placer = new TaskPlacer(task, ctx, occupied, result.filter((p) => p.taskId === task.id));
-    let missingHours = 0;
-    let missingDays = 0;
-    for (const date of placer.candidateDays()) {
-      const missing = placer.fillDayToQuota(date);
-      if (missing > EPS) {
-        missingHours += missing;
-        missingDays += 1;
+  const placers = new Map<string, TaskPlacer>();
+  const days = new Map<string, Set<string>>();
+  for (const task of active) {
+    const placer = new TaskPlacer(task, ctx, occupied, kept.filter((p) => p.taskId === task.id));
+    placers.set(task.id, placer);
+    days.set(task.id, new Set(placer.candidateDays()));
+  }
+  const missing = new Map<string, { hours: number; days: number }>();
+
+  const dates = dateRange(ctx.clock.today, ctx.days ?? SCHEDULE_DAYS);
+  const orders = dailyOrder(active, dates);
+  for (const date of dates) {
+    const todays = (orders.get(date) ?? []).filter((t) => days.get(t.id)?.has(date));
+    // まず「1枠は空けておく」を守って順番に置く
+    for (const task of todays) {
+      const placer = placers.get(task.id)!;
+      const want = round2(task.dailyHours - placer.hoursOn(date));
+      if (want > EPS) placer.fillDay(date, want, false);
+    }
+    // 足りないぶんは、締め切りが2週間の中にあるタスクだけ空き枠も使う
+    for (const task of todays) {
+      const placer = placers.get(task.id)!;
+      const want = round2(task.dailyHours - placer.hoursOn(date));
+      if (want > EPS && deadlineInWindow(task, ctx)) placer.fillDay(date, want, true);
+      const left = round2(task.dailyHours - placer.hoursOn(date));
+      if (left > EPS) {
+        const m = missing.get(task.id) ?? { hours: 0, days: 0 };
+        missing.set(task.id, { hours: m.hours + left, days: m.days + 1 });
       }
     }
+  }
 
+  const result: Placement[] = [...kept];
+  for (const task of active) {
+    const placer = placers.get(task.id)!;
     result.push(...placer.placed);
     for (const date of new Set(placer.reserveDates)) {
       reserveUsed.push({ taskId: task.id, taskName: task.name, date });
     }
-    if (missingHours > EPS) {
+    const m = missing.get(task.id);
+    if (m && m.hours > EPS) {
       unscheduled.push({
         taskId: task.id,
         taskName: task.name,
-        missingHours: round2(missingHours),
-        missingDays,
+        missingHours: round2(m.hours),
+        missingDays: m.days,
         reason: unscheduledReason(task, ctx),
       });
     }

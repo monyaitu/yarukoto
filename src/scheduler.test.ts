@@ -181,28 +181,61 @@ describe('バイトの日（17:00 以降の枠に入らない）', () => {
 });
 
 describe('自動スケジュールのルール', () => {
-  it('ルール1: 締め切りが近いものから先に枠を取る', () => {
-    const later = task({ name: '後', dailyHours: 4, deadline: addDays(TODAY, 20) });
-    const sooner = task({ name: '先', dailyHours: 4, deadline: addDays(TODAY, 20 - 1) });
-    const soonest = task({ name: '最初', dailyHours: 4, deadline: addDays(TODAY, 15) });
-    const r = buildSchedule([later, sooner, soonest], [], ctx({ days: 1 }));
+  // 同じ時間帯（午前の2枠）をほしがる2つのタスクで、午前を取れた日数を数える
+  const CREATED = new Date(2026, 11, 1).getTime();
+  function morningWins(pa: Task['priority'], pb: Task['priority']) {
+    const a = task({ name: 'A', dailyHours: 2, timePref: 'morning', priority: pa, createdAt: CREATED });
+    const b = task({ name: 'B', dailyHours: 2, timePref: 'morning', priority: pb, createdAt: CREATED + 1 });
+    const r = buildSchedule([a, b], [], ctx());
+    const days = dateRange(TODAY, 14);
+    const wins = (id: string) => days.filter((d) => startsOn(r.placements, d, id).join() === '10,11').length;
+    return { a, b, r, days, winsA: wins(a.id), winsB: wins(b.id) };
+  }
 
-    // 9枠のうち1枠は空ける → 8枠。4時間×2つで埋まり、最後の1つは入らない
-    expect(hoursOf(own(r.placements, soonest.id))).toBe(4);
-    expect(hoursOf(own(r.placements, sooner.id))).toBe(4);
-    expect(own(r.placements, later.id)).toEqual([]);
-    expect(r.unscheduled).toEqual([expect.objectContaining({ taskId: later.id, reason: 'capacity' })]);
+  it('ルール1: 重要度が同じなら、同じ時間帯は1日ごとに交互に取る', () => {
+    const { a, b, r, days, winsA, winsB } = morningWins('medium', 'medium');
+    expect(winsA).toBe(7);
+    expect(winsB).toBe(7);
+    // 毎日どちらか一方が午前、もう一方は別の枠に入る（落とされない）
+    for (let i = 0; i < days.length - 1; i++) {
+      const aToday = startsOn(r.placements, days[i], a.id).join() === '10,11';
+      const aNext = startsOn(r.placements, days[i + 1], a.id).join() === '10,11';
+      expect(aToday).not.toBe(aNext);
+    }
+    expect(hoursOf(own(r.placements, a.id))).toBe(28);
+    expect(hoursOf(own(r.placements, b.id))).toBe(28);
   });
 
-  it('ルール1: 締め切りが同じなら優先度が高いものから', () => {
-    const low = task({ name: '低', dailyHours: 4, priority: 'low' });
-    const high = task({ name: '高', dailyHours: 4, priority: 'high' });
-    const mid = task({ name: '中', dailyHours: 4, priority: 'medium' });
-    const r = buildSchedule([low, high, mid], [], ctx({ days: 1 }));
+  it('ルール1: 重要度に差があれば、その差に応じて先に取る日が多い（高:低 = 3:1）', () => {
+    const hl = morningWins('high', 'low');
+    expect(hl.winsA + hl.winsB).toBe(14);
+    expect(hl.winsA).toBeGreaterThanOrEqual(10);
+    expect(hl.winsA).toBeLessThanOrEqual(11);
 
-    expect(hoursOf(own(r.placements, high.id))).toBe(4);
-    expect(hoursOf(own(r.placements, mid.id))).toBe(4);
-    expect(own(r.placements, low.id)).toEqual([]);
+    const hm = morningWins('high', 'medium'); // 3:2
+    expect(hm.winsA).toBeGreaterThanOrEqual(8);
+    expect(hm.winsA).toBeLessThanOrEqual(9);
+  });
+
+  it('ルール1: 枠が足りない日は、入れなかったタスクも日ごとに入れ替わる', () => {
+    const t1 = task({ name: '1', dailyHours: 4, createdAt: CREATED });
+    const t2 = task({ name: '2', dailyHours: 4, createdAt: CREATED + 1 });
+    const t3 = task({ name: '3', dailyHours: 4, createdAt: CREATED + 2 });
+    const r = buildSchedule([t1, t2, t3], [], ctx());
+    // 1日8枠 → 毎日1つは入らない。2週間で誰か1つだけが損をし続けない
+    const missing = r.unscheduled.map((u) => u.missingDays).sort();
+    expect(missing.reduce((x, y) => x + y, 0)).toBe(14);
+    expect(Math.max(...missing) - Math.min(...missing)).toBeLessThanOrEqual(1);
+  });
+
+  it('ルール1: 作り直しても、日ごとの順番は変わらない', () => {
+    const a = task({ name: 'A', timePref: 'morning', priority: 'medium', createdAt: CREATED });
+    const b = task({ name: 'B', timePref: 'morning', priority: 'medium', createdAt: CREATED + 1 });
+    const r1 = buildSchedule([a, b], [], ctx());
+    const tomorrow = addDays(TODAY, 1);
+    const r2 = buildSchedule([a, b], [], ctx({ clock: { today: tomorrow, hour: 0 } }));
+    expect(startsOn(r2.placements, tomorrow, a.id)).toEqual(startsOn(r1.placements, tomorrow, a.id));
+    expect(startsOn(r2.placements, tomorrow, b.id)).toEqual(startsOn(r1.placements, tomorrow, b.id));
   });
 
   it('ルール2: 締め切り日より後には入れない', () => {
