@@ -182,6 +182,55 @@ describe('バイトの日（17:00 以降の枠に入らない）', () => {
   });
 });
 
+describe('枠が足りないときの間引き', () => {
+  const days14 = dateRange(TODAY, 14);
+  const daysWith = (ps: Placement[], id: string) => new Set(own(ps, id).map((p) => p.date)).size;
+
+  it('枠が足りていれば、全部毎日入れる（間引かない）', () => {
+    const h = task({ name: '高', dailyHours: 2, priority: 'high' });
+    const l = task({ name: '低', dailyHours: 2, priority: 'low' });
+    const r = buildSchedule([h, l], [], ctx());
+    expect(r.thinned).toEqual([]);
+    expect(daysWith(r.placements, l.id)).toBe(14);
+  });
+
+  it('足りないときは重要度が低いほうから減らし、一番重要なタスクは毎日のまま', () => {
+    // 1日8枠使える。高4 + 中4 + 低4 = 12 時間で入りきらない
+    const h = task({ name: '高', dailyHours: 4, priority: 'high' });
+    const m = task({ name: '中', dailyHours: 4, priority: 'medium' });
+    const l = task({ name: '低', dailyHours: 4, priority: 'low' });
+    const r = buildSchedule([h, m, l], [], ctx());
+
+    expect(r.unscheduled).toEqual([]);
+    expect(daysWith(r.placements, h.id)).toBe(14);
+    expect(r.thinned.find((x) => x.taskId === h.id)).toBeUndefined();
+    expect(r.thinned.find((x) => x.taskId === l.id)?.everyDays).toBeGreaterThanOrEqual(2);
+    // 1日に入れた時間は、使える8枠を超えない
+    for (const d of days14) expect(hoursOf(r.placements.filter((p) => p.date === d))).toBeLessThanOrEqual(8);
+  });
+
+  it('低いほうを1日おきにすれば足りるなら、それ以上は減らさない', () => {
+    const h = task({ name: '高', dailyHours: 4, priority: 'high' });
+    const l1 = task({ name: '低1', dailyHours: 4, priority: 'low' });
+    const l2 = task({ name: '低2', dailyHours: 4, priority: 'low' });
+    const r = buildSchedule([h, l1, l2], [], ctx());
+    expect(r.unscheduled).toEqual([]);
+    expect(r.thinned.map((x) => x.everyDays)).toEqual([2, 2]);
+    // 2つの「1日おき」は別の日に入る（毎日どちらか1つ）
+    for (const d of days14) {
+      const n = [l1, l2].filter((t) => own(r.placements, t.id).some((p) => p.date === d)).length;
+      expect(n).toBe(1);
+    }
+  });
+
+  it('重要度が全部同じなら間引かない（入らない分は警告）', () => {
+    const ts = manyTasks(3, { dailyHours: 4 });
+    const r = buildSchedule(ts, [], ctx());
+    expect(r.thinned).toEqual([]);
+    expect(r.unscheduled.length).toBeGreaterThan(0);
+  });
+});
+
 describe('定期の予定', () => {
   // TODAY(2026-12-14) は月曜
   const ev = (partial: Partial<RecurringEvent>): RecurringEvent => ({

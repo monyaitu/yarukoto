@@ -123,7 +123,7 @@ export default function TaskForm({ editing, onSubmit, onCancel }: Props) {
       </label>
 
       <p className="hint">
-        今日から締め切り日まで、毎日この時間を入れます（同じ日の分は続いた枠にまとめます）。締め切りがなければ、ずっと毎日入れます。
+        今日から締め切り日まで、毎日この時間を入れます（同じ日の分は続いた枠にまとめます）。締め切りがなければ、ずっと毎日入れます。空き枠が足りないときは、重要度が低いタスクから「1日おき」「3日に1回」に減らします。
       </p>
       {error && <p className="form-error">{error}</p>}
 

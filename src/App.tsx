@@ -27,6 +27,7 @@ import {
   SCHEDULE_DAYS,
   type RelocateResult,
   type ScheduleContext,
+  type Thinned,
   type Unscheduled,
 } from './scheduler';
 import BackupPanel, { daysSince } from './components/BackupPanel';
@@ -42,6 +43,7 @@ import { findSlot, getSlots, isWorkDay } from './slots';
 import { useClock, useStoredState } from './storage';
 import { DEFAULT_SETTINGS, type Placement, type RecurringEvent, type Settings, type Task, type WorkOverrides } from './types';
 import { APP_VERSION } from './version';
+import { everyDaysLabel } from './components/TaskList';
 import UpdateBanner from './components/UpdateBanner';
 
 export default function App() {
@@ -54,6 +56,9 @@ export default function App() {
   const [overrides, setOverrides] = useStoredState<WorkOverrides>('workOverrides', {}, normalizeOverrides);
   const [unscheduled, setUnscheduled] = useStoredState<Unscheduled[]>('unscheduled', [], (v) =>
     Array.isArray(v) ? (v as Unscheduled[]).filter((u) => typeof u?.missingDays === 'number') : [],
+  );
+  const [thinned, setThinned] = useStoredState<Thinned[]>('thinned', [], (v) =>
+    Array.isArray(v) ? (v as Thinned[]).filter((x) => typeof x?.taskId === 'string' && typeof x?.everyDays === 'number') : [],
   );
   const [dirty, setDirty] = useStoredState<boolean>('dirty', false, (v) => v === true);
   const [lastBackupAt, setLastBackupAt] = useStoredState<string | null>('lastBackupAt', null, (v) =>
@@ -143,6 +148,7 @@ export default function App() {
     setTasks((ts) => ts.filter((x) => x.id !== id));
     setPlacements((ps) => ps.filter((p) => p.taskId !== id));
     setUnscheduled((u) => u.filter((x) => x.taskId !== id));
+    setThinned((th) => th.filter((x) => x.taskId !== id));
     if (editingId === id) setEditingId(null);
   };
 
@@ -156,7 +162,16 @@ export default function App() {
     const r = buildSchedule(tasks, placements, ctx);
     setPlacements(r.placements);
     setUnscheduled(r.unscheduled);
+    setThinned(r.thinned);
     setDirty(false);
+    if (r.thinned.length > 0) {
+      pushNotice(
+        'info',
+        `空き枠が足りないため、重要度が低いタスクの回数を減らしました：${r.thinned
+          .map((x) => `「${x.taskName}」${everyDaysLabel(x.everyDays)}`)
+          .join('、')}`,
+      );
+    }
     if (r.reserveUsed.length > 0) {
       pushNotice(
         'info',
@@ -236,6 +251,7 @@ export default function App() {
     setSessions(data.sessions);
     setFocusSettings(data.focusSettings);
     setUnscheduled([]);
+    setThinned([]);
     setEditingId(null);
     setDirty(true);
     pushNotice('success', 'バックアップから復元しました。');
@@ -317,6 +333,7 @@ export default function App() {
             <TaskForm editing={editing} onSubmit={submitTask} onCancel={() => setEditingId(null)} />
             <TaskList
               tasks={tasks}
+              thinned={thinned}
               today={clock.today}
               editingId={editingId}
               onEdit={(id) => {
