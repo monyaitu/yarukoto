@@ -35,6 +35,23 @@ export interface Placement {
   pinned: boolean;
 }
 
+/** 周期的に入る予定（授業・部活など）。この時間にはタスクを入れない */
+export interface RecurringEvent {
+  id: string;
+  name: string;
+  /** 何曜日に入るか（0=日 … 6=土）。全部なら毎日 */
+  weekdays: number[];
+  /** 開始・終了時刻（時） */
+  start: number;
+  end: number;
+  /** 1 = 毎週、2 = 隔週、3 = 3週ごと、4 = 4週ごと */
+  intervalWeeks: number;
+  /** この日から始まる（隔週の数え始めもこの日の週） */
+  startDate: string;
+  /** この日まで（null ならずっと） */
+  endDate: string | null;
+}
+
 export interface Settings {
   /** 1つの枠の長さ（時間）。画面では 1 固定。古いデータ（3時間枠）の引き継ぎとテストのために持っている */
   slotLength: number;
@@ -50,6 +67,8 @@ export interface Settings {
   blockedSlots: Record<string, number[]>;
   /** 毎日の昼休み（この時刻から1時間）。null なら昼休みなし */
   lunchStart: number | null;
+  /** 周期的に入る予定 */
+  recurring: RecurringEvent[];
 }
 
 /** 日付ごとのバイト設定（曜日設定より優先）。true=バイトの日 / false=バイトなし */
@@ -68,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   workWeekdays: [],
   blockedSlots: {},
   lunchStart: 12,
+  recurring: [],
 };
 
 export const PRIORITY_LABEL: Record<Priority, string> = {

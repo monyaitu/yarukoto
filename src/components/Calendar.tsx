@@ -1,8 +1,8 @@
 import { useMemo, useState, type DragEvent } from 'react';
 import { formatHour, formatHours, formatMD, WEEKDAY_LABELS, weekdayOf } from '../dateUtils';
 import { canMoveTo, isFrozen, slotKey, type ScheduleContext } from '../scheduler';
-import { isPast, isWorkDay, slotBlockReason, slotLength } from '../slots';
-import { PRIORITY_LABEL, type Placement, type Slot, type Task } from '../types';
+import { eventAt, isPast, isWorkDay, slotBlockReason, slotLength } from '../slots';
+import { PRIORITY_LABEL, type Placement, type Settings, type Slot, type Task } from '../types';
 
 interface Props {
   days: string[];
@@ -99,6 +99,7 @@ export default function Calendar({ days, slots, tasks, placements, ctx, onToggle
                     d === ctx.clock.today ? 'today' : '',
                     reason ? 'unavailable' : '',
                     reason === 'lunch' ? 'lunch' : '',
+                    reason === 'event' ? 'event' : '',
                     past ? 'past' : '',
                     droppable ? 'droppable' : '',
                     droppable && hoverKey === key ? 'hover' : '',
@@ -140,6 +141,8 @@ export default function Calendar({ days, slots, tasks, placements, ctx, onToggle
                           onSelect={() => setSelectedId((cur) => (cur === p.id ? null : p.id))}
                           onTogglePin={() => onTogglePin(p.id)}
                         />
+                      ) : reason === 'event' ? (
+                        <EventLabel date={d} slot={slot} settings={ctx.settings} />
                       ) : reason ? (
                         <span className="cell-label">{reason === 'lunch' ? '🍙 昼休み' : reason === 'work' ? 'バイト' : '使わない'}</span>
                       ) : null}
@@ -244,4 +247,14 @@ function Block({
       )}
     </div>
   );
+}
+
+/** 周期的な予定の名前（続いている枠では最初の枠だけに出す） */
+function EventLabel({ date, slot, settings }: { date: string; slot: Slot; settings: Settings }) {
+  const ev = eventAt(date, slot, settings);
+  if (!ev) return null;
+  const len = slot.end - slot.start;
+  const prev = eventAt(date, { start: slot.start - len, end: slot.start }, settings);
+  if (prev?.id === ev.id && slot.start > settings.dayStart) return <span className="cell-label event-cont">〃</span>;
+  return <span className="cell-label">🔁 {ev.name}</span>;
 }

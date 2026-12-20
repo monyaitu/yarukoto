@@ -1,7 +1,7 @@
 // 保存されていたデータ・バックアップファイルを読み込むときに、形を確かめて整える。
 // アプリを更新してデータの形が変わったときの「引き継ぎ」もここで行う。
 
-import { DEFAULT_SETTINGS, type Placement, type Priority, type Settings, type Task, type TimePref, type WorkOverrides } from './types';
+import { DEFAULT_SETTINGS, type Placement, type Priority, type RecurringEvent, type Settings, type Task, type TimePref, type WorkOverrides } from './types';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const PRIORITIES: Priority[] = ['high', 'medium', 'low'];
@@ -44,6 +44,32 @@ export function normalizeSettings(v: unknown): Settings {
     blockedSlots,
     // 昼休みの設定がない古いデータは 12:00〜13:00 にする
     lunchStart: v.lunchStart === null ? null : isHour(v.lunchStart) && v.lunchStart < 24 ? v.lunchStart : 12,
+    recurring: Array.isArray(v.recurring)
+      ? v.recurring.map(normalizeRecurring).filter((e): e is RecurringEvent => e !== null)
+      : [],
+  };
+}
+
+export function normalizeRecurring(v: unknown): RecurringEvent | null {
+  if (!isObject(v)) return null;
+  if (typeof v.id !== 'string' || !v.id) return null;
+  if (typeof v.name !== 'string' || !v.name.trim()) return null;
+  if (!isHour(v.start) || !isHour(v.end) || v.end <= v.start) return null;
+  const weekdays = Array.isArray(v.weekdays)
+    ? [...new Set(v.weekdays.filter((n): n is number => Number.isInteger(n) && n >= 0 && n <= 6))].sort()
+    : [];
+  if (weekdays.length === 0) return null;
+  if (typeof v.startDate !== 'string' || !DATE_RE.test(v.startDate)) return null;
+  const iw = v.intervalWeeks;
+  return {
+    id: v.id,
+    name: v.name,
+    weekdays,
+    start: v.start,
+    end: v.end,
+    intervalWeeks: typeof iw === 'number' && Number.isInteger(iw) && iw >= 1 && iw <= 4 ? iw : 1,
+    startDate: v.startDate,
+    endDate: typeof v.endDate === 'string' && DATE_RE.test(v.endDate) ? v.endDate : null,
   };
 }
 

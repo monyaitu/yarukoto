@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Calendar from './components/Calendar';
+import RecurringEvents from './components/RecurringEvents';
 import { NoticeList, UnscheduledWarning, type Notice } from './components/Notices';
 import SettingsPanel from './components/SettingsPanel';
 import TaskForm, { type TaskInput } from './components/TaskForm';
@@ -39,7 +40,7 @@ import {
 } from './normalize';
 import { findSlot, getSlots, isWorkDay } from './slots';
 import { useClock, useStoredState } from './storage';
-import { DEFAULT_SETTINGS, type Placement, type Settings, type Task, type WorkOverrides } from './types';
+import { DEFAULT_SETTINGS, type Placement, type RecurringEvent, type Settings, type Task, type WorkOverrides } from './types';
 import { APP_VERSION } from './version';
 import UpdateBanner from './components/UpdateBanner';
 
@@ -200,6 +201,16 @@ export default function App() {
     pushNotice('success', '設定を保存しました。');
   };
 
+  const changeRecurring = (recurring: RecurringEvent[]) => {
+    const next = { ...settings, recurring };
+    const r = relocateInvalid(tasks, placements, { ...ctx, settings: next });
+    setSettings(next);
+    setPlacements(r.placements);
+    reportRelocation(r, next);
+    setDirty(true);
+    pushNotice('success', '定期の予定を保存しました。');
+  };
+
   const clearOverrides = () => {
     const r = relocateInvalid(tasks, placements, { ...ctx, overrides: {} });
     setOverrides({});
@@ -316,6 +327,8 @@ export default function App() {
               onToggleDone={toggleDone}
             />
           </div>
+
+          <RecurringEvents events={settings.recurring} today={clock.today} onChange={changeRecurring} />
 
           <h2 className="section-title">2週間の予定</h2>
           <Calendar

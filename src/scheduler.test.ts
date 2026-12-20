@@ -7,8 +7,9 @@ import {
   relocateInvalid,
   type ScheduleContext,
 } from './scheduler';
-import { getSlots, isWorkDay } from './slots';
-import { DEFAULT_SETTINGS, type Placement, type Settings, type Task } from './types';
+import { getSlots, isWorkDay, occursOn } from './slots';
+import { normalizeSettings } from './normalize';
+import { DEFAULT_SETTINGS, type Placement, type RecurringEvent, type Settings, type Task } from './types';
 
 // 2026-12-14 は月曜日。初期設定は 10:00〜19:00 の1時間枠（9枠）
 const TODAY = '2026-12-14';
@@ -178,6 +179,75 @@ describe('バイトの日（17:00 以降の枠に入らない）', () => {
     expect(canMoveTo([p], 'p1', TODAY, 17, c).ok).toBe(false);
     expect(movePlacement([p], 'p1', TODAY, 18, c).ok).toBe(false);
     expect(canMoveTo([p], 'p1', TODAY, 16, c).ok).toBe(true);
+  });
+});
+
+describe('定期の予定', () => {
+  // TODAY(2026-12-14) は月曜
+  const ev = (partial: Partial<RecurringEvent>): RecurringEvent => ({
+    id: 'e1',
+    name: '授業',
+    weekdays: [2], // 火
+    start: 13,
+    end: 15,
+    intervalWeeks: 1,
+    startDate: TODAY,
+    endDate: null,
+    ...partial,
+  });
+
+  it('毎週：選んだ曜日だけに入る', () => {
+    const e = ev({});
+    expect(occursOn(e, addDays(TODAY, 1))).toBe(true); // 火
+    expect(occursOn(e, addDays(TODAY, 8))).toBe(true); // 次の火
+    expect(occursOn(e, addDays(TODAY, 2))).toBe(false); // 水
+  });
+
+  it('隔週：始まる日の週から1週おき', () => {
+    const e = ev({ intervalWeeks: 2 });
+    expect(occursOn(e, addDays(TODAY, 1))).toBe(true);
+    expect(occursOn(e, addDays(TODAY, 8))).toBe(false);
+    expect(occursOn(e, addDays(TODAY, 15))).toBe(true);
+  });
+
+  it('始まる日より前・終わる日より後には入らない', () => {
+    const e = ev({ startDate: addDays(TODAY, 5), endDate: addDays(TODAY, 10) });
+    expect(occursOn(e, addDays(TODAY, 1))).toBe(false);
+    expect(occursOn(e, addDays(TODAY, 8))).toBe(true);
+    expect(occursOn(e, addDays(TODAY, 15))).toBe(false);
+  });
+
+  it('定期の予定の時間にはタスクを入れない', () => {
+    const ts = manyTasks(4, { dailyHours: 2 });
+    const r = buildSchedule(ts, [], ctx({}, { recurring: [ev({ weekdays: [1, 2, 3, 4, 5] })] }));
+    const weekdayHit = r.placements.filter((p) => {
+      const wd = weekdayOf(p.date);
+      return wd >= 1 && wd <= 5 && (p.slotStart === 13 || p.slotStart === 14);
+    });
+    expect(weekdayHit).toEqual([]);
+    // 土日は 13・14 時も使う
+    expect(r.placements.some((p) => weekdayOf(p.date) === 6 && p.slotStart === 13)).toBe(true);
+  });
+
+  it('定期の予定の枠へは動かせず、入っていた予定は同じ日の空き枠へ移す', () => {
+    const t = task({ name: 'A' });
+    const tue = addDays(TODAY, 1);
+    const c = ctx({}, { recurring: [ev({})] });
+    const old: Placement[] = [{ id: 'p1', taskId: t.id, date: tue, slotStart: 13, hours: 1, pinned: true }];
+    const r = relocateInvalid([t], old, c);
+    expect(r.placements[0].date).toBe(tue);
+    expect([13, 14]).not.toContain(r.placements[0].slotStart);
+    const check = canMoveTo(r.placements, r.placements[0].id, tue, 14, c);
+    expect(check).toEqual({ ok: false, reason: 'この枠には「授業」の予定があります' });
+  });
+
+  it('保存データの読み込み：おかしな予定は捨て、古いデータは空にする', () => {
+    expect(normalizeSettings({ ...DEFAULT_SETTINGS, recurring: undefined }).recurring).toEqual([]);
+    const n = normalizeSettings({
+      ...DEFAULT_SETTINGS,
+      recurring: [ev({}), ev({ id: 'bad', end: 12 }), ev({ id: 'nodays', weekdays: [] }), { foo: 1 }],
+    });
+    expect(n.recurring.map((e) => e.id)).toEqual(['e1']);
   });
 });
 

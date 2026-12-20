@@ -14,7 +14,7 @@
 //  7. 入らなかった分は unscheduled として返す（画面で警告）
 
 import { addDays, dateRange, toDateStr } from './dateUtils';
-import { findSlot, getSlots, isPast, isSlotUsable, slotBlockReason, slotLength, slotPeriod } from './slots';
+import { eventAt, findSlot, getSlots, isPast, isSlotUsable, slotBlockReason, slotLength, slotPeriod } from './slots';
 import type { Placement, Settings, Slot, Task, WorkOverrides } from './types';
 
 export const SCHEDULE_DAYS = 14;
@@ -432,6 +432,7 @@ export function canMoveTo(
   if (reason === 'work') {
     return { ok: false, reason: `バイトの日は ${ctx.settings.workCutoff}:00 以降にかかる枠は使えません` };
   }
+  if (reason === 'event') return { ok: false, reason: `この枠には「${eventAt(date, slot, ctx.settings)?.name}」の予定があります` };
   if (reason === 'lunch') return { ok: false, reason: 'この枠は昼休みです' };
   if (reason === 'blocked') return { ok: false, reason: 'この枠は「使わない枠」に設定されています' };
   if (p.hours > slotLength(slot) + EPS) {
