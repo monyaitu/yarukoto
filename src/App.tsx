@@ -43,7 +43,6 @@ import { findSlot, getSlots, isWorkDay } from './slots';
 import { useClock, useStoredState } from './storage';
 import { DEFAULT_SETTINGS, type Placement, type RecurringEvent, type Settings, type Task, type WorkOverrides } from './types';
 import { APP_VERSION } from './version';
-import { everyDaysLabel } from './components/TaskList';
 import UpdateBanner from './components/UpdateBanner';
 
 export default function App() {
@@ -58,7 +57,7 @@ export default function App() {
     Array.isArray(v) ? (v as Unscheduled[]).filter((u) => typeof u?.missingDays === 'number') : [],
   );
   const [thinned, setThinned] = useStoredState<Thinned[]>('thinned', [], (v) =>
-    Array.isArray(v) ? (v as Thinned[]).filter((x) => typeof x?.taskId === 'string' && typeof x?.everyDays === 'number') : [],
+    Array.isArray(v) ? (v as Thinned[]).filter((x) => typeof x?.taskId === 'string' && typeof x?.skippedDays === 'number') : [],
   );
   const [dirty, setDirty] = useStoredState<boolean>('dirty', false, (v) => v === true);
   const [lastBackupAt, setLastBackupAt] = useStoredState<string | null>('lastBackupAt', null, (v) =>
@@ -167,8 +166,8 @@ export default function App() {
     if (r.thinned.length > 0) {
       pushNotice(
         'info',
-        `空き枠が足りないため、重要度が低いタスクの回数を減らしました：${r.thinned
-          .map((x) => `「${x.taskName}」${everyDaysLabel(x.everyDays)}`)
+        `空き枠が足りない日は、重要度が低いタスクを休みにしました：${r.thinned
+          .map((x) => `「${x.taskName}」${x.skippedDays}日`)
           .join('、')}`,
       );
     }

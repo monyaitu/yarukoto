@@ -2,14 +2,9 @@ import { compareTasks, type Thinned } from '../scheduler';
 import { formatHours, formatMDW } from '../dateUtils';
 import { PRIORITY_LABEL, TIME_PREF_LABEL, type Task } from '../types';
 
-/** 2 → 「1日おき」、3 → 「3日に1回」 */
-export function everyDaysLabel(n: number): string {
-  return n === 2 ? '1日おき' : `${n}日に1回`;
-}
-
 interface Props {
   tasks: Task[];
-  /** 枠が足りないため回数を減らしたタスク */
+  /** 枠が足りない日に休みにしたタスク */
   thinned: Thinned[];
   today: string;
   editingId: string | null;
@@ -39,12 +34,11 @@ export default function TaskList({ tasks, thinned, today, editingId, onEdit, onD
                 <div className="task-name">{t.name}</div>
                 <div className="task-meta">
                   <span className={`badge prio-${t.priority}`}>優先度 {PRIORITY_LABEL[t.priority]}</span>
-                  <span className="badge badge-mode">
-                    {(() => {
-                      const th = !t.done && thinned.find((x) => x.taskId === t.id);
-                      return th ? `${everyDaysLabel(th.everyDays)} ${formatHours(t.dailyHours)}時間（枠が足りないため）` : `毎日 ${formatHours(t.dailyHours)}時間`;
-                    })()}
-                  </span>
+                  <span className="badge badge-mode">毎日 {formatHours(t.dailyHours)}時間</span>
+                  {(() => {
+                    const th = !t.done && thinned.find((x) => x.taskId === t.id);
+                    return th ? <span className="badge">混んでいる{th.skippedDays}日は休み</span> : null;
+                  })()}
                   {t.deadline ? (
                     <span className={`badge${overdue ? ' badge-danger' : ''}`}>〆 {formatMDW(t.deadline)}まで</span>
                   ) : (

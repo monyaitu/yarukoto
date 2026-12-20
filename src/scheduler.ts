@@ -54,17 +54,18 @@ export interface ReserveUse {
   date: string;
 }
 
-/** 枠が足りないため、毎日ではなく N 日に1回にしたタスク */
+/** 枠が足りない日に休みにしたタスク */
 export interface Thinned {
   taskId: string;
   taskName: string;
-  everyDays: number;
+  /** 休みにした日数 */
+  skippedDays: number;
 }
 
 export interface ScheduleResult {
   placements: Placement[];
   unscheduled: Unscheduled[];
-  /** 枠が足りないため回数を減らしたタスク（毎日のタスクは入らない） */
+  /** 枠が足りない日に休みにしたタスク */
   thinned: Thinned[];
   /** 締め切りに間に合わせるため「1日1枠の空き」を使ってしまった日 */
   reserveUsed: ReserveUse[];
@@ -279,19 +280,27 @@ export function dailyOrder(tasks: Task[], dates: string[]): Map<string, Task[]> 
   return out;
 }
 
-/**
- * スケジュールを作り直す。
- * - 固定（pinned）のブロックと、過去のブロックはそのまま残す（その日の分として数える）
- * - それ以外は外して、未完了のタスクを1日ずつ置き直す
- */
-function buildOnce(
-  tasks: Task[],
-  placements: Placement[],
-  ctx: ScheduleContext,
-  everyDays: Map<string, number>,
-): Omit<ScheduleResult, 'thinned'> {
-  const taskIds = new Set(tasks.map((t) => t.id));
+/** 1日分の置き方（日ごとに別々に計算できる：ほかの日の置き方には影響しない） */
+interface DayRun {
+  placements: Placement[];
+  /** タスクごとの入らなかった時間 */
+  missing: Map<string, number>;
+  /** 空き枠を使ったタスク */
+  reserve: Set<string>;
+  /** 間引きで休みにしたタスク */
+  skipped: Set<string>;
+}
 
+interface Run {
+  kept: Placement[];
+  overdue: Unscheduled[];
+  active: Task[];
+  byDay: Map<string, DayRun>;
+}
+
+/** 消さずに残すブロック（過去のもの・固定したもの） */
+function keptPlacements(tasks: Task[], placements: Placement[], ctx: ScheduleContext): Placement[] {
+  const taskIds = new Set(tasks.map((t) => t.id));
   const kept: Placement[] = [];
   for (const p of placements) {
     if (!taskIds.has(p.taskId)) continue;
@@ -305,35 +314,51 @@ function buildOnce(
       kept.push(p);
     }
   }
+  return kept;
+}
 
-  const occupied = new Set(kept.map((p) => slotKey(p.date, p.slotStart)));
-  const unscheduled: Unscheduled[] = [];
-  const reserveUsed: ReserveUse[] = [];
-
+/**
+ * 1通りの間引き方（everyDays: タスクごとに「N日に1回」）で、2週間分を1日ずつ置いてみる。
+ * - 固定（pinned）のブロックと、過去のブロックはそのまま残す（その日の分として数える）
+ * - それ以外は外して、未完了のタスクを置き直す
+ */
+function runOnce(tasks: Task[], kept: Placement[], ctx: ScheduleContext, everyDays: Map<string, number>): Run {
+  const overdue: Unscheduled[] = [];
   const active: Task[] = [];
   for (const task of tasks.filter((t) => !t.done).sort(compareTasks)) {
     if (task.deadline !== null && task.deadline < ctx.clock.today) {
-      unscheduled.push({ taskId: task.id, taskName: task.name, missingHours: 0, missingDays: 0, reason: 'overdue' });
+      overdue.push({ taskId: task.id, taskName: task.name, missingHours: 0, missingDays: 0, reason: 'overdue' });
     } else {
       active.push(task);
     }
   }
 
+  const occupied = new Set(kept.map((p) => slotKey(p.date, p.slotStart)));
   const placers = new Map<string, TaskPlacer>();
-  const days = new Map<string, Set<string>>();
+  const candidates = new Map<string, Set<string>>();
   for (const task of active) {
     const placer = new TaskPlacer(task, ctx, occupied, kept.filter((p) => p.taskId === task.id));
     placers.set(task.id, placer);
-    const k = everyDays.get(task.id) ?? 1;
-    const offset = thinOffset(task, active, everyDays);
-    days.set(task.id, new Set(placer.candidateDays().filter((d) => k <= 1 || (dayNumber(d) + offset) % k === 0)));
+    candidates.set(task.id, new Set(placer.candidateDays()));
   }
-  const missing = new Map<string, { hours: number; days: number }>();
+  const isThinDay = (task: Task, date: string) => {
+    const k = everyDays.get(task.id) ?? 1;
+    return k <= 1 || (dayNumber(date) + thinOffset(task, active, everyDays)) % k === 0;
+  };
 
+  const byDay = new Map<string, DayRun>();
   const dates = dateRange(ctx.clock.today, ctx.days ?? SCHEDULE_DAYS);
   const orders = dailyOrder(active, dates);
   for (const date of dates) {
-    const todays = (orders.get(date) ?? []).filter((t) => days.get(t.id)?.has(date));
+    const run: DayRun = { placements: [], missing: new Map(), reserve: new Set(), skipped: new Set() };
+    byDay.set(date, run);
+    const todays: Task[] = [];
+    for (const t of orders.get(date) ?? []) {
+      if (!candidates.get(t.id)?.has(date)) continue;
+      if (isThinDay(t, date)) todays.push(t);
+      else run.skipped.add(t.id);
+    }
+    const before = new Map(todays.map((t) => [t.id, placers.get(t.id)!.placed.length]));
     // まず「1枠は空けておく」を守って順番に置く
     for (const task of todays) {
       const placer = placers.get(task.id)!;
@@ -346,33 +371,12 @@ function buildOnce(
       const want = round2(task.dailyHours - placer.hoursOn(date));
       if (want > EPS && deadlineInWindow(task, ctx)) placer.fillDay(date, want, true);
       const left = round2(task.dailyHours - placer.hoursOn(date));
-      if (left > EPS) {
-        const m = missing.get(task.id) ?? { hours: 0, days: 0 };
-        missing.set(task.id, { hours: m.hours + left, days: m.days + 1 });
-      }
+      if (left > EPS) run.missing.set(task.id, left);
+      if (placer.reserveDates.includes(date)) run.reserve.add(task.id);
+      run.placements.push(...placer.placed.slice(before.get(task.id)));
     }
   }
-
-  const result: Placement[] = [...kept];
-  for (const task of active) {
-    const placer = placers.get(task.id)!;
-    result.push(...placer.placed);
-    for (const date of new Set(placer.reserveDates)) {
-      reserveUsed.push({ taskId: task.id, taskName: task.name, date });
-    }
-    const m = missing.get(task.id);
-    if (m && m.hours > EPS) {
-      unscheduled.push({
-        taskId: task.id,
-        taskName: task.name,
-        missingHours: round2(m.hours),
-        missingDays: m.days,
-        reason: unscheduledReason(task, ctx),
-      });
-    }
-  }
-
-  return { placements: result, unscheduled, reserveUsed };
+  return { kept, overdue, active, byDay };
 }
 
 /** 2000-01-03 から何日目か（「1日おき」の日を、作り直しても変わらないように決めるため） */
@@ -389,42 +393,77 @@ function thinOffset(task: Task, all: Task[], everyDays: Map<string, number>): nu
 }
 
 const THIN_STEPS = [2, 3];
+const sumMissing = (d: DayRun) => round2([...d.missing.values()].reduce((a, b) => a + b, 0));
 
 /**
- * スケジュールを作り直す。
- * 枠が足りなければ、重要度が低いタスクから順に「1日おき」→「3日に1回」に減らして試す（ルール7）。
- * 一番重要度が高いタスクは減らさない。入らない時間がいちばん少ない置き方を選ぶ（同じなら減らし方が少ないほう）。
+ * スケジュールを作り直す（ルール7）。
+ * 間引かない置き方と、重要度が低いタスクから「1日おき」→「3日に1回」に減らした置き方をいくつか作り、
+ * 日ごとに「入らない時間がいちばん少ない置き方」を選ぶ（同じなら間引きが少ないほう）。
+ * → 全部入る日は、重要度が低いタスクも毎日入る。混んでいる日だけ、重要度が低いタスクが休みになる。
+ * 一番重要度が高いタスクは間引かない。
  */
 export function buildSchedule(tasks: Task[], placements: Placement[], ctx: ScheduleContext): ScheduleResult {
+  const kept = keptPlacements(tasks, placements, ctx);
   const active = tasks.filter((t) => !t.done && (t.deadline === null || t.deadline >= ctx.clock.today));
   const ranks = [...new Set(active.map((t) => PRIORITY_RANK[t.priority]))].sort((a, b) => b - a); // 低い重要度から
   const lowerRanks = ranks.slice(0, Math.max(0, ranks.length - 1)); // 一番上の重要度は減らさない
 
-  const missingOf = (r: Omit<ScheduleResult, 'thinned'>) =>
-    round2(r.unscheduled.reduce((sum, u) => sum + u.missingHours, 0));
-
-  let everyDays = new Map<string, number>();
-  let best = { result: buildOnce(tasks, placements, ctx, everyDays), everyDays };
-  let bestMissing = missingOf(best.result);
-
+  const plans: Map<string, number>[] = [new Map()];
   for (const rank of lowerRanks) {
     for (const k of THIN_STEPS) {
-      if (bestMissing <= EPS) break;
-      everyDays = new Map(everyDays);
-      for (const t of active) if (PRIORITY_RANK[t.priority] === rank) everyDays.set(t.id, k);
-      const result = buildOnce(tasks, placements, ctx, everyDays);
-      const missing = missingOf(result);
-      if (missing < bestMissing - EPS) {
-        best = { result, everyDays };
-        bestMissing = missing;
-      }
+      const next = new Map(plans[plans.length - 1]);
+      for (const t of active) if (PRIORITY_RANK[t.priority] === rank) next.set(t.id, k);
+      plans.push(next);
     }
   }
+  const runs = plans.map((plan) => runOnce(tasks, kept, ctx, plan));
+  const base = runs[0];
 
-  const thinned: Thinned[] = active
-    .filter((t) => (best.everyDays.get(t.id) ?? 1) > 1)
-    .map((t) => ({ taskId: t.id, taskName: t.name, everyDays: best.everyDays.get(t.id)! }));
-  return { ...best.result, thinned };
+  const result: Placement[] = [...kept];
+  const missing = new Map<string, { hours: number; days: number }>();
+  const reserveUsed: ReserveUse[] = [];
+  const skippedDays = new Map<string, number>();
+  const names = new Map(base.active.map((t) => [t.id, t.name]));
+
+  for (const [date, baseDay] of base.byDay) {
+    let day = baseDay;
+    let dayMissing = sumMissing(baseDay);
+    for (const run of runs.slice(1)) {
+      if (dayMissing <= EPS) break;
+      const cand = run.byDay.get(date)!;
+      const m = sumMissing(cand);
+      if (m < dayMissing - EPS) {
+        day = cand;
+        dayMissing = m;
+      }
+    }
+    result.push(...day.placements);
+    for (const [id, h] of day.missing) {
+      const cur = missing.get(id) ?? { hours: 0, days: 0 };
+      missing.set(id, { hours: cur.hours + h, days: cur.days + 1 });
+    }
+    for (const id of day.reserve) reserveUsed.push({ taskId: id, taskName: names.get(id) ?? '', date });
+    for (const id of day.skipped) skippedDays.set(id, (skippedDays.get(id) ?? 0) + 1);
+  }
+
+  const unscheduled: Unscheduled[] = [...base.overdue];
+  for (const task of base.active) {
+    const m = missing.get(task.id);
+    if (m && m.hours > EPS) {
+      unscheduled.push({
+        taskId: task.id,
+        taskName: task.name,
+        missingHours: round2(m.hours),
+        missingDays: m.days,
+        reason: unscheduledReason(task, ctx),
+      });
+    }
+  }
+  const thinned: Thinned[] = base.active
+    .filter((t) => (skippedDays.get(t.id) ?? 0) > 0)
+    .map((t) => ({ taskId: t.id, taskName: t.name, skippedDays: skippedDays.get(t.id)! }));
+
+  return { placements: result, unscheduled, thinned, reserveUsed };
 }
 
 /**

@@ -194,7 +194,23 @@ describe('枠が足りないときの間引き', () => {
     expect(daysWith(r.placements, l.id)).toBe(14);
   });
 
-  it('足りないときは重要度が低いほうから減らし、一番重要なタスクは毎日のまま', () => {
+  it('混んでいる日だけ重要度が低いタスクを休みにし、空いている日は毎日入れる', () => {
+    // 火曜だけバイト（17時まで → 7枠、1枠空けて6枠）。ほかの日は8枠使える
+    // 高4 + 低4 = 8 時間 → 火曜以外は両方入る、火曜は低を休みにする
+    const h = task({ name: '高', dailyHours: 4, priority: 'high' });
+    const l = task({ name: '低', dailyHours: 4, priority: 'low' });
+    const r = buildSchedule([h, l], [], ctx({}, { workWeekdays: [2] }));
+
+    const tuesdays = days14.filter((d) => weekdayOf(d) === 2);
+    const others = days14.filter((d) => weekdayOf(d) !== 2);
+    for (const d of others) expect(hoursOf(own(r.placements, l.id).filter((p) => p.date === d))).toBe(4);
+    for (const d of tuesdays) expect(own(r.placements, l.id).filter((p) => p.date === d)).toEqual([]);
+    expect(daysWith(r.placements, h.id)).toBe(14);
+    expect(r.thinned).toEqual([{ taskId: l.id, taskName: '低', skippedDays: tuesdays.length }]);
+    expect(r.unscheduled).toEqual([]);
+  });
+
+  it('毎日混んでいるなら、重要度が低いほうから減らし、一番重要なタスクは毎日のまま', () => {
     // 1日8枠使える。高4 + 中4 + 低4 = 12 時間で入りきらない
     const h = task({ name: '高', dailyHours: 4, priority: 'high' });
     const m = task({ name: '中', dailyHours: 4, priority: 'medium' });
@@ -204,8 +220,7 @@ describe('枠が足りないときの間引き', () => {
     expect(r.unscheduled).toEqual([]);
     expect(daysWith(r.placements, h.id)).toBe(14);
     expect(r.thinned.find((x) => x.taskId === h.id)).toBeUndefined();
-    expect(r.thinned.find((x) => x.taskId === l.id)?.everyDays).toBeGreaterThanOrEqual(2);
-    // 1日に入れた時間は、使える8枠を超えない
+    expect(r.thinned.find((x) => x.taskId === l.id)?.skippedDays).toBeGreaterThan(0);
     for (const d of days14) expect(hoursOf(r.placements.filter((p) => p.date === d))).toBeLessThanOrEqual(8);
   });
 
@@ -215,7 +230,7 @@ describe('枠が足りないときの間引き', () => {
     const l2 = task({ name: '低2', dailyHours: 4, priority: 'low' });
     const r = buildSchedule([h, l1, l2], [], ctx());
     expect(r.unscheduled).toEqual([]);
-    expect(r.thinned.map((x) => x.everyDays)).toEqual([2, 2]);
+    expect(r.thinned.map((x) => x.skippedDays)).toEqual([7, 7]);
     // 2つの「1日おき」は別の日に入る（毎日どちらか1つ）
     for (const d of days14) {
       const n = [l1, l2].filter((t) => own(r.placements, t.id).some((p) => p.date === d)).length;
