@@ -90,6 +90,7 @@ export function normalizeTask(v: unknown): Task | null {
     deadline: typeof v.deadline === 'string' && DATE_RE.test(v.deadline) ? v.deadline : null,
     priority: PRIORITIES.includes(v.priority as Priority) ? (v.priority as Priority) : 'medium',
     timePref: TIME_PREFS.includes(v.timePref as TimePref) ? (v.timePref as TimePref) : 'any',
+    timeStrict: v.timeStrict === true,
     memo: typeof v.memo === 'string' ? v.memo : '',
     done: v.done === true,
     createdAt: typeof v.createdAt === 'number' ? v.createdAt : 0,

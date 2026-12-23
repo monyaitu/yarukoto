@@ -9,12 +9,20 @@ interface Props {
   onCancel: () => void;
 }
 
+/** 時間帯の範囲（slots.ts の slotPeriod と同じ区切り） */
+const PERIOD_RANGE: Record<Exclude<TimePref, 'any'>, string> = {
+  morning: '12時より前に始まる枠',
+  afternoon: '12時〜16時に始まる枠',
+  evening: '16時以降に始まる枠',
+};
+
 const empty = {
   name: '',
   dailyHours: '1',
   deadline: '',
   priority: 'medium' as Priority,
   timePref: 'any' as TimePref,
+  timeStrict: false,
   memo: '',
 };
 
@@ -31,6 +39,7 @@ export default function TaskForm({ editing, onSubmit, onCancel }: Props) {
         deadline: editing.deadline ?? '',
         priority: editing.priority,
         timePref: editing.timePref,
+        timeStrict: editing.timeStrict,
         memo: editing.memo,
       });
     } else {
@@ -57,6 +66,7 @@ export default function TaskForm({ editing, onSubmit, onCancel }: Props) {
       deadline: form.deadline || null,
       priority: form.priority,
       timePref: form.timePref,
+      timeStrict: form.timePref !== 'any' && form.timeStrict,
       memo: form.memo.trim(),
     });
     setError('');
@@ -116,6 +126,26 @@ export default function TaskForm({ editing, onSubmit, onCancel }: Props) {
           </select>
         </label>
       </div>
+
+      {form.timePref !== 'any' && (
+        <div className="field time-strict">
+          <div className="weekday-checks">
+            <label className="chip">
+              <input type="radio" name="timeStrict" checked={!form.timeStrict} onChange={() => set('timeStrict', false)} />
+              なるべくこの時間帯
+            </label>
+            <label className="chip">
+              <input type="radio" name="timeStrict" checked={form.timeStrict} onChange={() => set('timeStrict', true)} />
+              この時間帯だけ
+            </label>
+          </div>
+          <p className="hint">
+            {form.timeStrict
+              ? `${TIME_PREF_LABEL[form.timePref]}（${PERIOD_RANGE[form.timePref]}）の枠にしか入れません。空いていない日は入りません。`
+              : `${TIME_PREF_LABEL[form.timePref]}（${PERIOD_RANGE[form.timePref]}）がいっぱいなら、ほかの時間帯にも入れます。`}
+          </p>
+        </div>
+      )}
 
       <label className="field">
         <span>メモ（任意）</span>

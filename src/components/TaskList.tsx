@@ -44,7 +44,12 @@ export default function TaskList({ tasks, thinned, today, editingId, onEdit, onD
                   ) : (
                     <span className="badge">締め切りなし</span>
                   )}
-                  {t.timePref !== 'any' && <span className="badge">{TIME_PREF_LABEL[t.timePref]}希望</span>}
+                  {t.timePref !== 'any' && (
+                    <span className="badge">
+                      {TIME_PREF_LABEL[t.timePref]}
+                      {t.timeStrict ? 'だけ' : '希望'}
+                    </span>
+                  )}
                 </div>
                 {t.memo && <div className="task-memo">{t.memo}</div>}
               </div>

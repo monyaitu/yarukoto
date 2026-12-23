@@ -181,8 +181,15 @@ class TaskPlacer {
     return (this.rangesByDay.get(date) ?? []).some((r) => r.end === slot.start || r.start === slot.end);
   }
 
+  /** 「この時間帯だけ」のタスクなら、その時間帯の枠かどうか */
+  private allowedPeriod(slot: Slot): boolean {
+    return !this.task.timeStrict || this.task.timePref === 'any' || slotPeriod(slot) === this.task.timePref;
+  }
+
   private freeSlots(date: string): Slot[] {
-    return this.slots.filter((s) => isPlaceable(date, s, this.ctx) && !this.occupied.has(slotKey(date, s.start)));
+    return this.slots.filter(
+      (s) => isPlaceable(date, s, this.ctx) && !this.occupied.has(slotKey(date, s.start)),
+    );
   }
 
   /** このタスクを置く日（今日〜締め切り日。2週間の外と、使える枠が1つもない日は除く） */
@@ -207,8 +214,9 @@ class TaskPlacer {
   fillDay(date: string, want: number, relaxed: boolean): number {
     let left = want;
     while (left > EPS) {
-      const free = this.freeSlots(date);
-      if (free.length === 0 || (!relaxed && free.length < 2)) break; // ルール5
+      const allFree = this.freeSlots(date);
+      const free = allFree.filter((s) => this.allowedPeriod(s));
+      if (free.length === 0 || (!relaxed && allFree.length < 2)) break; // ルール5（空けておく1枠は、どの時間帯でもよい）
       let best = free[0];
       let bestScore = Infinity;
       for (const slot of free) {

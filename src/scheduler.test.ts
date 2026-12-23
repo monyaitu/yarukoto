@@ -24,6 +24,7 @@ function task(partial: Partial<Task> & { name: string }): Task {
     deadline: null,
     priority: 'medium',
     timePref: 'any',
+    timeStrict: false,
     memo: '',
     done: false,
     createdAt: seq,
@@ -407,6 +408,30 @@ describe('自動スケジュールのルール', () => {
     const r2 = buildSchedule([a, b], [], ctx({ clock: { today: tomorrow, hour: 0 } }));
     expect(startsOn(r2.placements, tomorrow, a.id)).toEqual(startsOn(r1.placements, tomorrow, a.id));
     expect(startsOn(r2.placements, tomorrow, b.id)).toEqual(startsOn(r1.placements, tomorrow, b.id));
+  });
+
+  it('「この時間帯だけ」のタスクは、ほかの時間帯がどれだけ空いていても入れない', () => {
+    // 午前（10・11時）は2枠だけ。3時間ほしいが、入るのは2時間まで
+    const t = task({ name: '朝だけ', dailyHours: 3, timePref: 'morning', timeStrict: true });
+    const r = buildSchedule([t], [], ctx());
+    expect(r.placements.every((p) => p.slotStart < 12)).toBe(true);
+    expect(startsOn(r.placements, TODAY, t.id)).toEqual([10, 11]);
+    expect(r.unscheduled).toEqual([expect.objectContaining({ taskId: t.id, missingHours: 14, missingDays: 14 })]);
+  });
+
+  it('「なるべく」のタスクは、希望の時間帯がいっぱいならほかの時間帯にも入る', () => {
+    const t = task({ name: '朝希望', dailyHours: 3, timePref: 'morning', timeStrict: false });
+    const r = buildSchedule([t], [], ctx());
+    expect(startsOn(r.placements, TODAY, t.id)).toEqual([10, 11, 12]);
+  });
+
+  it('「この時間帯だけ」のタスクは、その時間帯が埋まっている日は入らない', () => {
+    const a = task({ name: '夕方A', dailyHours: 3, timePref: 'evening', timeStrict: true, priority: 'high' });
+    const b = task({ name: '夕方B', dailyHours: 1, timePref: 'evening', timeStrict: true, priority: 'high' });
+    const r = buildSchedule([a, b], [], ctx());
+    // 夕方は 16・17・18 時の3枠だけ
+    for (const p of r.placements) expect(p.slotStart).toBeGreaterThanOrEqual(16);
+    for (const d of dateRange(TODAY, 14)) expect(r.placements.filter((p) => p.date === d).length).toBeLessThanOrEqual(3);
   });
 
   it('ルール2: 締め切り日より後には入れない', () => {

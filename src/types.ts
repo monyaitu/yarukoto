@@ -16,6 +16,8 @@ export interface Task {
   deadline: string | null;
   priority: Priority;
   timePref: TimePref;
+  /** true なら希望の時間帯の枠だけに入れる（ほかの時間帯には入れない） */
+  timeStrict: boolean;
   memo: string;
   done: boolean;
   createdAt: number;
